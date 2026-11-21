@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, GitCompare, RefreshCw, ShieldQuestion } from 'lucide-react'
 import Card from '../components/Card'
 import type { Api } from '../lib/apiClient'
@@ -104,10 +104,19 @@ export default function ReviewWorkbenchPage({ api, notices, onReviewed }: Props)
     }
   }
 
+  // Keep ONE window listener. Re-registering it on every state change leaves a
+  // gap between the previous effect's cleanup and the next effect's registration
+  // where a keypress is silently dropped (e.g. pressing J right after the queue
+  // loads). The ref is updated during render so the listener always reads the
+  // same values the DOM currently shows.
+  const latest = useRef({ pane, reviews, conflicts, rIndex, cIndex, busy, submitReview, resolveConflict })
+  latest.current = { pane, reviews, conflicts, rIndex, cIndex, busy, submitReview, resolveConflict }
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (isEditableTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return
       const key = event.key.toLowerCase()
+      const state = latest.current
       if (key === 'f') {
         event.preventDefault()
         setPane(current => (current === 'review' ? 'conflict' : 'review'))
@@ -116,21 +125,21 @@ export default function ReviewWorkbenchPage({ api, notices, onReviewed }: Props)
       if (key === 'j' || key === 'k') {
         event.preventDefault()
         const delta = key === 'j' ? 1 : -1
-        if (pane === 'review') setRIndex(current => nextIndex(current, delta, reviews.length))
-        else setCIndex(current => nextIndex(current, delta, conflicts.length))
+        if (state.pane === 'review') setRIndex(current => nextIndex(current, delta, state.reviews.length))
+        else setCIndex(current => nextIndex(current, delta, state.conflicts.length))
         return
       }
-      if (pane === 'review') {
-        if (key === 'a') { event.preventDefault(); void submitReview('accept') }
-        if (key === 'r') { event.preventDefault(); void submitReview('reject') }
+      if (state.pane === 'review') {
+        if (key === 'a') { event.preventDefault(); void state.submitReview('accept') }
+        if (key === 'r') { event.preventDefault(); void state.submitReview('reject') }
         return
       }
-      if (key === '1' || key === 'a') { event.preventDefault(); void resolveConflict('current') }
-      if (key === '2' || key === 'r') { event.preventDefault(); void resolveConflict('candidate') }
+      if (key === '1' || key === 'a') { event.preventDefault(); void state.resolveConflict('current') }
+      if (key === '2' || key === 'r') { event.preventDefault(); void state.resolveConflict('candidate') }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [pane, reviews, conflicts, rIndex, cIndex, busy])
+  }, [])
 
   const activeReview = reviews[rIndex]
   const activeConflict = conflicts[cIndex]

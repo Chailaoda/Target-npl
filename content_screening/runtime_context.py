@@ -97,7 +97,12 @@ class RuntimeContext:
         state_binding = hashlib.sha256(str(self.state_root).replace("\\", "/").lower().encode()).hexdigest()
         db_binding = hashlib.sha256(str(self.state_path(self.deployment["database"]["relative_path"])).replace("\\", "/").lower().encode()).hexdigest()
         instance = {key: self.deployment[key] for key in ("service", "protocol_version", "backend_package", "environment", "instance_id", "host", "port", "base_commit")}
-        instance.update(policy=self.policy, features=self.deployment.get("features", {}), state_binding=state_binding, db_binding=db_binding)
+        # state_binding / db_binding are derived from absolute on-disk paths.
+        # They are still reported below (useful for a live deployment), but
+        # must NOT feed instance_binding: the release manifest is committed to
+        # a source-distribution repo, so a hash of the generating machine's
+        # paths would make --preflight fail on every other clone.
+        instance.update(policy=self.policy, features=self.deployment.get("features", {}))
         project_file = self.app_root / "pyproject.toml"
         instance["pyproject_sha256"] = hashlib.sha256(project_file.read_bytes()).hexdigest() if project_file.is_file() else None
         instance_binding = hashlib.sha256(json.dumps(instance, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
