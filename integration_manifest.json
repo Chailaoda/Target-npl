@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "base_commit": "daf7ac8f352839db7c09e2296e5801b48447e2c0",
-  "integration_head": "48be2b51a514b7a509e551dcb65605f036f350c2",
+  "integration_head": "78d21b9d36f5066e733c9ace6a39771e2c0486e5",
   "service": "target-npl-rule-control",
   "protocol_version": 2,
   "backend_package": "content_screening",
   "instance_binding": "dd42029617294f71d9bf918ec9f6337e920c0e80421697fa497c0fb053bb7878",
   "build_digest": "669e00c5b141142e7b436eded4fc53421438f308797cd41ed828e7733630b790",
   "file_count": 72,
-  "frozen_at": "2026-11-21T17:11:31Z",
+  "frozen_at": "2026-11-21T17:41:43Z",
   "path_normalization": "relative POSIX, UTF-8 byte order, raw SHA256 lowercase",
   "excluded": [
     ".git",
@@ -21,5 +21,5 @@
   "release_identity": {
     "build_digest": "669e00c5b141142e7b436eded4fc53421438f308797cd41ed828e7733630b790"
   },
-  "manifest_digest": "df2404b279a3a5ec173adf585a6f7f9f9c8bbcafd74b88baf227f0c14523b409"
+  "manifest_digest": "70f50e93af55ae7a264f8023e4b420dbdfc76a767c903547e70c246eeca1f310"
 }
