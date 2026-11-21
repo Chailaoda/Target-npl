@@ -18,7 +18,7 @@ class TaskLaunchStatusTests(unittest.TestCase):
             root = Path(temp)
             for folder in ("profiles", "config"):
                 (root / folder).mkdir()
-            for relative in ("profiles/music_festival_v2.json", "config/collection.json"):
+            for relative in ("profiles/default.json", "config/collection.json"):
                 (root / relative).write_bytes((ROOT / relative).read_bytes())
             service = TaskService(RuleStore(root))
             run_id = "a" * 32
