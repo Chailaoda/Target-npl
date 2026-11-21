@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "base_commit": "4271d3fc6dd08c9cdc7ba5847ccc380f3ad5c99c",
-  "integration_head": "0b561cb3fdd0e2a36f5c36d080b59a5693145c41",
+  "base_commit": "daf7ac8f352839db7c09e2296e5801b48447e2c0",
+  "integration_head": "4ed7c17713a8c59cdc78784fd79ce0844164068f",
   "service": "target-npl-rule-control",
   "protocol_version": 2,
   "backend_package": "content_screening",
-  "instance_binding": "892178496fa8426682f0c3be2f7eecf88e510aae2e8532ed27eb00f02ba3c96b",
-  "build_digest": "d3aea621aad890bb8cdb52dbdf8a5b169d88d39f09328b51a84541060a01cd8b",
+  "instance_binding": "0cd6d181b93ced28588be7beab40f96f17e0f9938d1ced8cbb17c072f461ddf8",
+  "build_digest": "3286649f18ba6cf124d8b4a5789b8bb8c0ebc21f49e044701fe9e39d2ed72084",
   "file_count": 75,
-  "frozen_at": "2026-11-21T09:36:22Z",
+  "frozen_at": "2026-11-21T13:01:45Z",
   "path_normalization": "relative POSIX, UTF-8 byte order, raw SHA256 lowercase",
   "excluded": [
     ".git",
@@ -19,7 +19,7 @@
     "runtime outputs"
   ],
   "release_identity": {
-    "build_digest": "d3aea621aad890bb8cdb52dbdf8a5b169d88d39f09328b51a84541060a01cd8b"
+    "build_digest": "3286649f18ba6cf124d8b4a5789b8bb8c0ebc21f49e044701fe9e39d2ed72084"
   },
-  "manifest_digest": "5d499a27140b7e3833d24c02227fcb2bf11650ee213718b9bdeec27fdf06f190"
+  "manifest_digest": "4b0a87e2a653d4a5dad8a4399e6e4315a40a1fd23fa23fdef8a906c3755d8f8c"
 }

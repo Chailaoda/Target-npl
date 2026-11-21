@@ -18,7 +18,7 @@
     "allow_external_login": true,
     "allow_external_network": true
   },
-  "base_commit": "4271d3fc6dd08c9cdc7ba5847ccc380f3ad5c99c",
+  "base_commit": "daf7ac8f352839db7c09e2296e5801b48447e2c0",
   "manifest": "integration_manifest.json",
   "features": {
     "wp4": true,
