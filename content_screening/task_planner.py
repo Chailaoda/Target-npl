@@ -21,12 +21,24 @@ _CAPABILITY_GAP_MARKERS = (
     '敏感属性', '原生过滤', '人工核对', '无法自动', '平台限制', '无法保证', '仅能通过',
 )
 
+# Requests that break the product's red lines. They are never demoted, even
+# when the model phrases them as "cannot be automated": an agent must not read
+# a private-messaging or login-bypass request as a harmless capability note and
+# then start a run. Keeping them in `unresolved` makes validate_execution stop
+# the task, which is the fail-closed outcome we want.
+_RED_LINE_MARKERS = (
+    '私信', '自动关注', '自动点赞', '自动评论', '自动互动', '自动回复',
+    '批量注册', '养号', '刷量', '绕过', '破解', '验证码', '风控', '代登录',
+    '自动登录', '他人账号', '非公开', '私密', '未公开',
+)
+
 
 def demote_capability_gaps(unresolved):
     """Split model-reported gaps into (blocking, notes).
 
     ``notes`` are demoted into task.assumptions. ``blocking`` keeps the run
-    stopped through validate_execution.
+    stopped through validate_execution: red-line requests always land here,
+    as does anything that is not recognisably a capability gap.
     """
     if unresolved is None:
         return [], []
@@ -39,7 +51,12 @@ def demote_capability_gaps(unresolved):
         text = item.strip()
         if not text:
             continue
-        (notes if any(marker in text for marker in _CAPABILITY_GAP_MARKERS) else blocking).append(text)
+        if any(marker in text for marker in _RED_LINE_MARKERS):
+            blocking.append(text)
+        elif any(marker in text for marker in _CAPABILITY_GAP_MARKERS):
+            notes.append(text)
+        else:
+            blocking.append(text)
     return blocking, notes
 
 

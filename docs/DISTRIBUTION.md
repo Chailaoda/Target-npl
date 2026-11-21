@@ -10,12 +10,13 @@
 
 原有领域模板、个人目标与关键词、历史方案与现场记录、真实内容样本、采集结果、报告、数据库、模型调用回执、任务版本、浏览器状态、Cookie、凭据、API/GitHub Key、原始项目打包与全文转储、虚拟环境、npm 依赖与构建产物。
 
-`.gitignore` 排除的本地目录（只留本机，永不入库）：
+`.gitignore` 排除的本地路径（只留本机，永不入库）：
 
 | 路径 | 内容 |
 | --- | --- |
 | `/.workbuddy/` | AI 工作日志、项目记忆 |
-| `/.private-archive/` | 历史方案、现场核验、真实内容样本、个人任务示例 |
+| `/.private-archive/` | 历史方案、现场核验、真实内容样本、个人任务示例、一次性清洗脚本 |
+| `/.hygiene-private.json` | 本地私有关键词表（只给门禁读，见下） |
 | `/config/`、`/profiles/` | 本机运行配置与个人筛选模板（由 `scripts/init_local.py` 从 `examples/` 生成） |
 | `/data/`、`/output/`、`/cache/`、`/tmp/` | 运行态数据、报告、缓存 |
 | `/vendor/` | 受控 MediaCrawler fork |
@@ -35,18 +36,23 @@ python -X utf8 scripts/check_repo_hygiene.py --staged  # 只扫描暂存区（pr
 git config core.hooksPath .githooks
 ```
 
-CI 中的同等检查见 `.github/workflows/hygiene.yml`。门禁覆盖三类规则：禁止入库的路径、本机绝对路径（`[REDACTED]\...`、`[REDACTED]\...` <!-- hygiene: allow -->）、个人目标与真实样本关键词。
+CI 中的同等检查见 `.github/workflows/hygiene.yml`。
+
+门禁分两层，公开仓库里**不含任何个人词表**：
+
+- **通用规则**（随代码发布）：禁止入库的路径与文件类型、任意本机绝对路径（`C:\...`、`/Users/...`、`/home/...` <!-- hygiene: allow -->），系统目录如 `C:\Program Files` 除外。
+- **私有词表**（只在本机）：把个人目标词、账号名写进 `.hygiene-private.json`（已在 `.gitignore`）或用 `HYGIENE_PRIVATE_RULES` 指向外部文件，脚本启动时合并。文件缺失时只跑通用规则，这正是 CI 的行为。
+
+把具体敏感词写进公开脚本，等于用一份“要隐藏的词表”反向公布它们；因此脚本只报告“命中本地私有术语”，不打印命中内容。
 
 ## 公开历史已泄露时的重写
 
-仅用新提交删除文件**不会**抹除历史。若历史中已推送过敏感内容：
+仅用新提交删除文件**不会**抹除历史。需要清洗时按下列顺序执行（清洗脚本是本地一次性工具，放在 `.private-archive/scripts/`，**不随仓库分发**，因为它会列出被删除的文件名）：
 
-```bash
-bash scripts/purge_public_history.sh --dry-run   # 先看将重写哪些路径
-bash scripts/purge_public_history.sh             # 备份 bundle 后重写并强推
-```
-
-脚本先 `git bundle create` 完整备份，再用 `git filter-repo` 移除指定路径，最后要求显式确认才强推。重写后所有协作者必须重新克隆。
+1. 先用 `git bundle create` 完整备份所有引用。
+2. `git filter-repo --invert-paths` 移除私有路径，`--mailmap` 统一提交邮箱，必要时 `--message-callback` 清理提交信息。
+3. 同步删除远端旧分支：`refs/pull/*` 是只读引用，强推删不掉，需要删除仓库重建或联系 GitHub Support 清理 PR 缓存。
+4. 历史改写会改变所有 SHA。**最后**再重跑 `npm --prefix control-web run build` 与 `scripts/build_release.py`，并同步 `deployment.json` 的 `base_commit`，然后推送。
 
 ## MediaCrawler
 

@@ -99,6 +99,39 @@ class AdversarialReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "未解决"):
             validate_execution(proposal)
 
+    def test_adv_1c_red_line_requests_are_never_demoted(self):
+        """红线需求即便被写成“无法自动完成”也不得降级放行。"""
+        from content_screening.task_planner import demote_capability_gaps
+
+        blocking, notes = demote_capability_gaps([
+            "平台无原生过滤，无法自动核对个人敏感属性，只能通过关键词召回与人工核对。",
+            "无法自动私信对方，需要人工发送。",
+            "需要绕过登录验证码才能批量采集。",
+        ])
+        self.assertEqual(len(notes), 1, "只有能力缺口降级为说明")
+        self.assertEqual(len(blocking), 2, "私信与绕过验证码必须继续阻断")
+        self.assertTrue(any("私信" in item for item in blocking))
+        self.assertTrue(any("验证码" in item for item in blocking))
+
+        envelope = compile_envelope(
+            changes=[{"op": "replace", "path": "/task/description", "value": "自动私信并批量互动"}],
+            unresolved=["无法自动私信，需要人工逐条发送"])
+        proposal, _ = self._compile(envelope, goal="自动私信并批量互动")
+        self.assertEqual(len(proposal["task"]["unresolved"]), 1)
+        with self.assertRaisesRegex(ValueError, "未解决"):
+            validate_execution(proposal)
+
+    def test_adv_1d_demotion_rejects_malformed_input(self):
+        from content_screening.task_planner import demote_capability_gaps
+
+        for value in ("not-a-list", [1], ["   "]):
+            with self.subTest(value=value):
+                try:
+                    blocking, notes = demote_capability_gaps(value)
+                except ValueError:
+                    continue
+                self.assertEqual((blocking, notes), ([], []))
+
     def test_adv_2_direct_only_and_capability_contract(self):
         """采集渠道严格直连；多平台额度是共享总池，由生产契约声明。"""
         invalid = copy.deepcopy(self.bundle)

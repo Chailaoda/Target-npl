@@ -1,10 +1,16 @@
 """Fail the build when private material would enter the public repository.
 
-Three rule families, because a public source release leaks in three ways:
+Two rule families, because a public source release leaks in two ways:
 
-1. paths that must stay local (``.workbuddy/``, ``config/``, ``profiles/`` …);
-2. machine-specific absolute paths and account names copy-pasted into source;
-3. personal goals, preference words and real sample text.
+1. paths that must stay local (``.workbuddy/``, ``config/``, ``profiles/`` …)
+   and file types that are runtime state instead of source;
+2. machine-specific absolute paths copy-pasted into source.
+
+Project-specific words (personal goals, account names) are deliberately NOT in
+this file: a blocklist of the very terms that must stay private would itself
+publish them. They live in a gitignored file next to the checkout
+(``.hygiene-private.json``) or in ``HYGIENE_PRIVATE_RULES``, and are merged at
+runtime. Without that file the generic rules still run, which is what CI sees.
 
 A line may opt out with the marker ``hygiene: allow`` when it is documentation
 *about* the ban rather than an instance of it.
@@ -14,12 +20,15 @@ Usage:
   python scripts/check_repo_hygiene.py --staged   # only files staged for commit
 """
 import argparse
+import json
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+PRIVATE_RULES_NAME = ".hygiene-private.json"
 
 # Directories whose contents are runtime state, personal configuration or
 # build output. They are gitignored; tracking them again is the failure.
@@ -40,31 +49,27 @@ FORBIDDEN_PREFIXES = (
 
 FORBIDDEN_SUFFIXES = (
     ".sqlite3", ".sqlite", ".db", ".log", ".zip", ".pem", ".key", ".p12",
-    ".pfx", ".ppk", ".tsbuildinfo",
+    ".pfx", ".ppk", ".tsbuildinfo", ".hygiene-private.json",
 )
 
 # Dumps of the whole project and review packages have leaked here before.
 FORBIDDEN_NAME_PATTERNS = (
     re.compile(r"^project_dump"),
     re.compile(r"^review_package"),
+    re.compile(r"^\.hygiene-private\.json$"),
 )
 
-# Machine-specific paths. Kept as character classes rather than literal
-# strings so this file does not match itself.
+# Machine-specific paths, written as character classes so this file does not
+# match itself. The drive-letter rule is generic on purpose: every user-owned
+# absolute Windows path is a leak, no matter whose machine produced it.
+# Standard system locations (Program Files, Windows, ProgramData) are not
+# personal data and stay allowed so documented defaults keep working.
 TEXT_RULES = (
-    ("windows-user-path", re.compile(r"[A-Za-z]:[\\/]{1,2}Users[\\/][^\\/\s\"']+")),
-    ("workspace-absolute-path", re.compile(r"[A-Za-z]:[\\/]{1,2}[REDACTED][\\/]?", re.IGNORECASE)),
-    ("posix-home-record", re.compile(r"/home/(?!user|runner|ubuntu|vscode)[a-z][a-z0-9_-]{2,}/")),
-)
-
-# Personal goals, preference words and real sample markers used before the
-# codebase was desensitised. Generic interest words are deliberately absent:
-# the fixture corpus may legitimately discuss any public topic.
-# Written as escapes so this file never matches itself.
-PERSONAL_TERMS = (
-    "\u5973\u751f\u642d\u5b50",
-    "\u5c0f\u8d1d",
-    "\u5973\u8d1d",
+    ("windows-drive-path", re.compile(
+        r"(?<![A-Za-z0-9_])[A-Za-z]:[\\/]"
+        r"(?!(?:Program Files(?: \(x86\))?|Windows|ProgramData)\b)(?![*?])")),
+    ("posix-home-path", re.compile(
+        r"/(?:home|Users)/(?!user\b|runner\b|ubuntu\b|vscode\b)[A-Za-z0-9._-]{2,}/")),
 )
 
 ALLOW_MARKER = "hygiene: allow"
@@ -73,6 +78,45 @@ TEXT_SUFFIXES = {
     ".css", ".html", ".ps1", ".bat", ".cmd", ".vbs", ".sh", ".yml", ".yaml",
     ".toml", ".txt", ".example", "",
 }
+
+
+class PrivateRules:
+    """Local-only blocklist; never printed, never committed."""
+
+    __slots__ = ("terms", "accounts", "source")
+
+    def __init__(self, terms=(), accounts=(), source=None):
+        self.terms = tuple(terms)
+        self.accounts = tuple(
+            re.compile(re.escape(account), re.IGNORECASE) for account in accounts)
+        self.source = source
+
+    def describe(self):
+        if not self.terms and not self.accounts:
+            return "未加载本地私有词表（仅通用规则）"
+        return f"已加载本地私有词表：{len(self.terms)} 条术语 / {len(self.accounts)} 个账号名"
+
+
+def load_private_rules(root=None):
+    root = Path(root or ROOT)
+    override = os.environ.get("HYGIENE_PRIVATE_RULES")
+    path = Path(override) if override else root / PRIVATE_RULES_NAME
+    if not path.is_file():
+        return PrivateRules()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"私有词表无法解析：{type(error).__name__}") from None
+    if not isinstance(data, dict):
+        raise SystemExit("私有词表应是 JSON 对象：{\"terms\": [...], \"accounts\": [...]}")
+
+    def words(field):
+        values = data.get(field, [])
+        if not isinstance(values, list):
+            raise SystemExit(f"私有词表的 {field} 必须是数组")
+        return [str(value).strip() for value in values if str(value).strip()]
+
+    return PrivateRules(words("terms"), words("accounts"), source=str(path))
 
 
 def _git(*args):
@@ -103,8 +147,9 @@ def path_violations(path):
     return findings
 
 
-def text_violations(path):
+def text_violations(path, private=None):
     """Line-level scan; binary and unsupported files are skipped, not trusted."""
+    private = private or PrivateRules()
     if Path(path).suffix.lower() not in TEXT_SUFFIXES:
         return []
     target = ROOT / path
@@ -122,10 +167,13 @@ def text_violations(path):
             continue
         for name, pattern in TEXT_RULES:
             if pattern.search(line):
-                findings.append((number, f"本机路径/账号泄露（{name}）"))
-        for term in PERSONAL_TERMS:
+                findings.append((number, f"本机绝对路径泄露（{name}）"))
+        for term in private.terms:
             if term in line:
-                findings.append((number, f"个人偏好词（{term}）"))
+                findings.append((number, "命中本地私有术语"))
+        for pattern in private.accounts:
+            if pattern.search(line):
+                findings.append((number, "命中本地账号名"))
     return findings
 
 
@@ -135,13 +183,14 @@ def main(argv=None):
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
 
+    private = load_private_rules()
     problems = 0
     files = candidates(args.staged)
     for path in files:
         for reason in path_violations(path):
             problems += 1
             print(f"BLOCK {path}: {reason}")
-        for number, reason in text_violations(path):
+        for number, reason in text_violations(path, private):
             problems += 1
             print(f"BLOCK {path}:{number}: {reason}")
 
@@ -150,7 +199,7 @@ def main(argv=None):
               f"确属说明性文字可在该行加 `{ALLOW_MARKER}` 标记。", file=sys.stderr)
         return 1
     if not args.quiet:
-        print(f"PASS 已扫描 {len(files)} 个文件，未发现越界路径或敏感词")
+        print(f"PASS 已扫描 {len(files)} 个文件；{private.describe()}")
     return 0
 
 

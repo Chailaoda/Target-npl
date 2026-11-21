@@ -5,6 +5,8 @@ __pycache__/
 # AI 工作日志、现场记录与个人归档：只留在本机，永不入库
 /.workbuddy/
 /.private-archive/
+# 本地私有关键词表（卫生门禁读取，内容不入库）
+/.hygiene-private.json
 /config/
 /profiles/
 /data/
