@@ -21,31 +21,13 @@ class CandidatePool:
     """持久化候选账号并提供筛选、状态更新和统计。"""
 
     def __init__(self, context):
-        """连接运行上下文指定的主数据库并初始化候选表。"""
+        """连接运行上下文指定的主数据库。
+
+        候选表由迁移层创建（`scripts/db_migrate.py` / `db_access.migrate`），
+        普通连接只读取，不执行任何 DDL。
+        """
         self.context = context
         self.db = connect(context=context)
-        self.db.executescript("""
-CREATE TABLE IF NOT EXISTS discovery_candidates(
-    id INTEGER PRIMARY KEY,
-    platform TEXT NOT NULL,
-    account_id TEXT NOT NULL,
-    account_key TEXT NOT NULL,
-    discovery_path TEXT NOT NULL,
-    source_account_key TEXT NOT NULL DEFAULT '',
-    source_content_hash TEXT NOT NULL DEFAULT '',
-    raw_confidence REAL NOT NULL DEFAULT 0.0,
-    merged_confidence REAL NOT NULL DEFAULT 0.0,
-    status TEXT NOT NULL DEFAULT 'new',
-    priority INTEGER NOT NULL DEFAULT 0,
-    discovery_count INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    metadata_json TEXT NOT NULL DEFAULT '{}',
-    UNIQUE(platform, account_id)
-);
-CREATE INDEX IF NOT EXISTS idx_disc_status ON discovery_candidates(status, merged_confidence DESC);
-CREATE INDEX IF NOT EXISTS idx_disc_path ON discovery_candidates(discovery_path);
-""")
 
     def close(self):
         """关闭候选池的数据库连接。"""

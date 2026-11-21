@@ -18,6 +18,10 @@ ACCOUNT_TABLES = ("accounts", "account_profile_history", "account_content_links"
 # WP4 adds two tables and extends two legacy interest tables. A WP3 database
 # without them would pass the old preflight and fail only during analysis.
 WP4_TABLES = ("interest_topic_definitions", "interest_content_analysis")
+# Candidate discovery (WP5) owns its table through the migration layer: no
+# ordinary connection may create DDL, so a database without it must be
+# migrated before it is used, not silently patched at first query.
+DISCOVERY_TABLES = ("discovery_candidates",)
 WP4_COLUMNS = {
     "interest_evidence": {"source_hash", "profile_version", "review_state", "review_note", "details_json"},
     "interest_profiles": {"evidence_count", "independent_content_count", "coverage", "last_activity", "details_json"},
@@ -83,7 +87,7 @@ def resolve_db_for(state_root, context=None):
     return (Path(state_root) / configured).resolve()
 
 
-def _explicit_db_path(path, context):
+def _explicit_db_path(path, context, expected=None):
     """Validate a caller-supplied database path (legacy CLI, tests, tooling).
 
     Ordinary connects are bound to the deployment database; this branch is
@@ -92,7 +96,7 @@ def _explicit_db_path(path, context):
     match. Directory traversal is already normalized away by Path.resolve().
     """
     resolved = Path(path).resolve()
-    if resolved == resolve_db(context):
+    if expected is not None and resolved == expected:
         return resolved
     if resolved.suffix.lower() not in SQLITE_SUFFIXES:
         raise RuntimeErrorBase("DB_BINDING_MISMATCH", f"not a SQLite database path: {resolved}")
@@ -171,6 +175,8 @@ def _schema_state(db):
         return "migration_required"
     if not set(WP4_TABLES) <= tables:
         return "migration_required"
+    if not set(DISCOVERY_TABLES) <= tables:
+        return "migration_required"
     for table, required in WP4_COLUMNS.items():
         present = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
         if not required <= present:
@@ -212,10 +218,14 @@ def connect(path=None, *, readonly=False, context=None, provision=False):
     deployment binding.
     """
     context = context or current_context()
-    expected = resolve_db(context)
-    explicit = path is not None and Path(path).resolve() != expected
+    try:
+        expected = resolve_db(context)
+    except RuntimeErrorBase:
+        # No deployment binding (legacy CLI, tooling): every path is explicit.
+        expected = None
+    explicit = path is not None and (expected is None or Path(path).resolve() != expected)
     if explicit:
-        resolved = _explicit_db_path(path, context)
+        resolved = _explicit_db_path(path, context, expected)
         if not readonly:
             if provision:
                 provision_legacy(resolved)

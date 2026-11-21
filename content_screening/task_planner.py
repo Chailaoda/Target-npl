@@ -12,6 +12,37 @@ from .task_contract import apply_patch
 from .task_service import atomic_json
 
 
+# A capability gap is not a goal defect. "The platform has no native filter,
+# only keyword recall plus manual checking" has to stay visible to the operator
+# but must never block execution: the goal is still understandable and the run
+# still produces reviewable candidates. Only genuinely undecodable goals keep
+# the task blocked. Markers are capability vocabulary, not personal data.
+_CAPABILITY_GAP_MARKERS = (
+    '敏感属性', '原生过滤', '人工核对', '无法自动', '平台限制', '无法保证', '仅能通过',
+)
+
+
+def demote_capability_gaps(unresolved):
+    """Split model-reported gaps into (blocking, notes).
+
+    ``notes`` are demoted into task.assumptions. ``blocking`` keeps the run
+    stopped through validate_execution.
+    """
+    if unresolved is None:
+        return [], []
+    if not isinstance(unresolved, list):
+        raise ValueError('目标转换的 unresolved 必须是数组')
+    blocking, notes = [], []
+    for item in unresolved:
+        if not isinstance(item, str):
+            raise ValueError('目标转换的 unresolved 项必须是字符串')
+        text = item.strip()
+        if not text:
+            continue
+        (notes if any(marker in text for marker in _CAPABILITY_GAP_MARKERS) else blocking).append(text)
+    return blocking, notes
+
+
 def compile_goal(goal,bundle,capabilities):
     from .runtime_context import current_context
     context=current_context()
@@ -57,7 +88,9 @@ def compile_goal(goal,bundle,capabilities):
             if set(op)!={'op','path','value'} or not isinstance(op['path'],str) or not (op['path']=='/task/description' or op['path'].startswith(('/policy','/collection','/task'))):raise ValueError('目标转换包含不支持的路径')
             operations.append({'op':op['op'],'path':op['path'],**({'value':op['value']} if op['op']!='remove' else {})})
         proposal=apply_patch(bundle,operations) if operations else bundle.copy()
-        proposal['task']['assumptions']=obj['assumptions'];proposal['task']['unresolved']=obj['unresolved']
+        blocking,notes=demote_capability_gaps(obj['unresolved'])
+        proposal['task']['assumptions']=list(obj['assumptions'])+notes
+        proposal['task']['unresolved']=blocking
         from .control_server import validate_bundle
         validate_bundle(proposal)
         record['status']='completed'

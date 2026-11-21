@@ -75,5 +75,56 @@ class TaskBudgetTests(unittest.TestCase):
         collect.assert_not_called()
 
 
+class ReservationDateTests(unittest.TestCase):
+    """A batch that crosses UTC midnight must refund the day it drew from."""
+
+    def setUp(self):
+        (ROOT / "tmp/tests").mkdir(parents=True, exist_ok=True)
+        self.root = Path(tempfile.mkdtemp(dir=ROOT / "tmp/tests"))
+        self.addCleanup(self._remove_tree)
+        self.budget = BudgetController(self.root, {"daily_api_calls": 100,
+                                                   "daily_collection_posts": 10})
+
+    def _remove_tree(self):
+        for path in sorted(self.root.rglob("*"), key=lambda item: len(item.parts), reverse=True):
+            try:
+                path.rmdir() if path.is_dir() else path.unlink()
+            except OSError:
+                pass
+        try:
+            self.root.rmdir()
+        except OSError:
+            pass
+
+    def _used(self, date):
+        path = self.root / "data/budget" / f"{date}.json"
+        return json.loads(path.read_text(encoding="utf-8"))["api_calls"] if path.exists() else 0
+
+    def test_reservation_carries_its_date_and_release_uses_it(self):
+        granted, date = self.budget.reserve_api_calls(50, with_date=True)
+        self.assertEqual(granted, 50)
+        self.assertEqual(self._used(date), 50)
+
+        self.budget.release_api_calls(40, date)
+        self.assertEqual(self._used(date), 10, "未使用的预留必须退回原日期文件")
+        self.assertEqual(self.budget.available_api_calls(), 90)
+
+    def test_release_never_touches_another_days_file(self):
+        granted, date = self.budget.reserve_api_calls(50, with_date=True)
+        self.assertEqual(granted, 50)
+        other = "2000-01-01" if date != "2000-01-01" else "2000-01-02"
+        released = self.budget.release_api_calls(40, other)
+        self.assertEqual(released, 0, "不能凭空退还未使用的日期")
+        self.assertEqual(self._used(date), 50, "原日期计数不得被其他日期的归还改动")
+        self.assertEqual(self._used(other), 0)
+
+    def test_reserve_still_returns_a_bare_count_for_existing_callers(self):
+        self.assertEqual(self.budget.reserve_api_calls(5), 5)
+
+    def test_invalid_release_date_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.budget.release_api_calls(1, "../../escape")
+
+
 if __name__ == "__main__":
     unittest.main()

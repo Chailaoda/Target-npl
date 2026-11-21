@@ -161,7 +161,7 @@ export default function App() {
               onRequestOpenLogin={openLogin}
             />
           )}
-          {tab === 'review' && <ReviewWorkbenchPage api={api} notices={notices} />}
+          {tab === 'review' && <ReviewWorkbenchPage api={api} notices={notices} onReviewed={stream.refresh} />}
           {tab === 'history' && <HistoryPage api={api} config={config} notices={notices} onRestored={() => setTab('workbench')} />}
         </main>
       </div>

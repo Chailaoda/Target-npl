@@ -232,8 +232,15 @@ def make_server(port=8766,store=None,context=None):
                 if route.startswith('/api/'):
                     return self.send(404,{"error":"接口不存在"})
                 return self.serve_static(route)
-            except (ValueError,TypeError,KeyError) as error:self.send(400,{"error":str(error)})
+            except ValueError as error:self.send(400,{"error":str(error)})
             except OSError:self.send(404,{"error":"配置文件不存在或暂不可读"})
+            except (KeyError,TypeError) as error:
+                # A missing key or a wrong type on a well-formed request is a
+                # server bug, not a client mistake: log it with a traceback and
+                # do not disguise it as 400.
+                err_id=uuid.uuid4().hex[:8]
+                logger.exception('Programming error [err_id=%s method=%s path=%s]',err_id,self.command,route)
+                self.send(500,{"error":f"服务处理失败，请稍后重试（错误编号：{err_id}）","error_id":err_id})
             except Exception:
                 err_id=uuid.uuid4().hex[:8]
                 logger.exception('Unhandled server error [err_id=%s method=%s path=%s]',err_id,self.command,route)
@@ -268,19 +275,17 @@ def make_server(port=8766,store=None,context=None):
                 return handler(self)
             except Conflict as error:self.send(409,{"error":str(error)})
             except subprocess.TimeoutExpired:self.send(400,{"error":"规则预览超时，请检查正则表达式"})
-            except (ValueError,TypeError,KeyError) as error:self.send(400,{"error":str(error)})
+            except subprocess.SubprocessError:self.send(500,{"error":"规则预览进程异常退出，本次预览未完成，已自动重启"})
+            except ValueError as error:self.send(400,{"error":str(error)})
+            except OSError:self.send(404,{"error":"请求的资源不存在或暂不可读"})
+            except (KeyError,TypeError) as error:
+                err_id=uuid.uuid4().hex[:8]
+                logger.exception('Programming error [err_id=%s method=%s path=%s]',err_id,self.command,route)
+                self.send(500,{"error":f"服务处理失败，原生效版本未改变（错误编号：{err_id}）","error_id":err_id})
             except Exception:
                 err_id=uuid.uuid4().hex[:8]
                 logger.exception('Unhandled server error [err_id=%s method=%s path=%s]',err_id,self.command,route)
                 self.send(500,{"error":f"服务处理失败，原生效版本未改变（错误编号：{err_id}）","error_id":err_id})
-    Handler.store=store
-    Handler.tasks=tasks
-    Handler.interests=interests
-    Handler.context=context
-    Handler.token=token
-    Handler.preview_worker=preview_worker
-    Handler.router=router
-    Handler.dist=dist
     Handler.store=store
     Handler.tasks=tasks
     Handler.interests=interests

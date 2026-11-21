@@ -13,6 +13,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import time
 
 from .task_service import atomic_json
@@ -23,6 +24,11 @@ _DEFAULT_BUDGET = {
     "daily_api_calls": 2000,
     "daily_collection_posts": 500,
 }
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# Atomic replace on Windows can briefly hold the target file, so a read that
+# races a writer must retry instead of declaring the budget corrupt.
+_LOAD_ATTEMPTS = 4
+_LOAD_RETRY_SECONDS = 0.02
 
 
 def _utctoday():
@@ -86,15 +92,29 @@ class BudgetController:
         finally:
             stream.close()
 
-    def _load(self):
-        today = _utctoday()
-        path = self._path(today)
-        if path.exists():
+    def _load_date(self, date):
+        """Read one day's file, tolerating a replace that is still in flight."""
+        if not _DATE_RE.match(date):
+            raise ValueError(f"预算日期无效：{date}")
+        path = self._path(date)
+        if not path.exists():
+            return self._new(date)
+        for attempt in range(_LOAD_ATTEMPTS):
             try:
                 return json.loads(path.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError):
-                logger.warning("预算文件损坏，重新初始化")
-        return self._new(today)
+            except json.JSONDecodeError:
+                logger.warning("预算文件损坏，重新初始化：%s", path.name)
+                return self._new(date)
+            except OSError:
+                # A concurrent os.replace holds the handle for a few ms.
+                if attempt == _LOAD_ATTEMPTS - 1:
+                    logger.warning("预算文件暂不可读，按空预算继续：%s", path.name)
+                    return self._new(date)
+                time.sleep(_LOAD_RETRY_SECONDS)
+        return self._new(date)
+
+    def _load(self):
+        return self._load_date(_utctoday())
 
     def _new(self, date):
         return {
@@ -110,29 +130,37 @@ class BudgetController:
         data["updated_at"] = _utcnow()
         atomic_json(self._path(data["date"]), data)
 
-    def reserve_api_calls(self, count):
-        """Reserve up to `count` calls atomically; returns how many were granted."""
+    def reserve_api_calls(self, count, with_date=False):
+        """Reserve up to `count` calls atomically; returns how many were granted.
+
+        ``with_date=True`` also returns the budget date the calls were charged
+        to. A batch that spans UTC midnight must release against that same file:
+        releasing against "today" would refund tomorrow's budget for calls that
+        never touched it.
+        """
         count = max(0, int(count))
         if count == 0:
-            return 0
-        with self._exclusive():
-            data = self._load()
-            remaining = max(0, self.config["daily_api_calls"] - data["api_calls"])
-            granted = min(count, remaining)
-            if granted:
-                data["api_calls"] += granted
-                self._save(data)
+            granted, date = 0, _utctoday()
+        else:
+            with self._exclusive():
+                data = self._load()
+                date = data["date"]
+                remaining = max(0, self.config["daily_api_calls"] - data["api_calls"])
+                granted = min(count, remaining)
+                if granted:
+                    data["api_calls"] += granted
+                    self._save(data)
         if granted < count:
             logger.warning("今日模型额度不足，仅获批 %d/%d 次调用", granted, count)
-        return granted
+        return (granted, date) if with_date else granted
 
-    def release_api_calls(self, count):
-        """Give back reserved but unused calls (never below zero)."""
+    def release_api_calls(self, count, date=None):
+        """Give back reserved but unused calls to the day they were charged to."""
         count = max(0, int(count))
         if count == 0:
             return 0
         with self._exclusive():
-            data = self._load()
+            data = self._load_date(date or _utctoday())
             released = min(count, data["api_calls"])
             if released:
                 data["api_calls"] -= released
@@ -141,8 +169,9 @@ class BudgetController:
 
     def available_api_calls(self):
         """返回今日剩余 API 调用配额。"""
-        data = self._load()
-        return max(0, self.config["daily_api_calls"] - data["api_calls"])
+        with self._exclusive():
+            data = self._load()
+            return max(0, self.config["daily_api_calls"] - data["api_calls"])
 
     def record_api_calls(self, count):
         """记录已消耗的 API 调用数（调用方未预留时使用）。"""
@@ -159,9 +188,10 @@ class BudgetController:
 
     def available_collection_posts(self):
         """返回今日剩余采集内容配额。"""
-        data = self._load()
-        return max(0, self.config["daily_collection_posts"]
-                   - data["collection_posts"])
+        with self._exclusive():
+            data = self._load()
+            return max(0, self.config["daily_collection_posts"]
+                       - data["collection_posts"])
 
     def record_collection(self, platform, new_posts):
         """记录平台采集消耗（与分析预留共享同一把锁）。"""
@@ -199,22 +229,23 @@ class BudgetController:
 
     def status(self):
         """返回当日预算使用摘要。"""
-        data = self._load()
-        api_limit = self.config["daily_api_calls"]
-        post_limit = self.config["daily_collection_posts"]
-        return {
-            "date": data["date"],
-            "api_calls": {
-                "used": data["api_calls"],
-                "limit": api_limit,
-                "remaining": max(0, api_limit - data["api_calls"]),
-            },
-            "collection_posts": {
-                "used": data["collection_posts"],
-                "limit": post_limit,
-                "remaining": max(0, post_limit - data["collection_posts"]),
-            },
-            "rounds": data["rounds"],
-            "by_platform": data.get("by_platform", {}),
-            "updated_at": data.get("updated_at"),
-        }
+        with self._exclusive():
+            data = self._load()
+            api_limit = self.config["daily_api_calls"]
+            post_limit = self.config["daily_collection_posts"]
+            return {
+                "date": data["date"],
+                "api_calls": {
+                    "used": data["api_calls"],
+                    "limit": api_limit,
+                    "remaining": max(0, api_limit - data["api_calls"]),
+                },
+                "collection_posts": {
+                    "used": data["collection_posts"],
+                    "limit": post_limit,
+                    "remaining": max(0, post_limit - data["collection_posts"]),
+                },
+                "rounds": data["rounds"],
+                "by_platform": data.get("by_platform", {}),
+                "updated_at": data.get("updated_at"),
+            }

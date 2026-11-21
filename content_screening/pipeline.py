@@ -142,7 +142,9 @@ def run(input_path, profile_path, db_path, output_path, evaluator=None, evaluato
     unique = {fingerprint(record): record for record in records}
     cached = {}
     if Path(db_path).exists():
-        with closing(sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)) as existing:
+        from .db_access import connect as connect_db
+        # Same read-only policy as every other reader: busy_timeout, query_only.
+        with closing(connect_db(db_path, readonly=True)) as existing:
             if existing.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='evaluations'").fetchone():
                 for source_hash in unique:
                     row = existing.execute("SELECT result_json FROM evaluations WHERE source_hash=? AND profile_hash=?", (source_hash, profile_hash)).fetchone()

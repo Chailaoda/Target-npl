@@ -34,12 +34,22 @@ class PreviewWorker:
             env=dict(os.environ, TARGET_NPL_DEPLOYMENT=str(self.context.deployment_path), PYTHONDONTWRITEBYTECODE='1'))
         self._queue = queue.Queue()
         stream = self._proc.stdout
+        target = self._queue
+
         def pump():
+            """Forward lines, then publish one sentinel.
+
+            EOF means the child exited. Without the sentinel the waiter sits
+            until its deadline and the operator is told the regex timed out,
+            which hides a crashed sandbox behind a misleading message.
+            """
             try:
                 for line in stream:
-                    self._queue.put(line)
+                    target.put(line)
             except (OSError, ValueError):
                 pass
+            finally:
+                target.put(None)
         threading.Thread(target=pump, name='preview-reader', daemon=True).start()
 
     def _alive(self):
@@ -82,6 +92,12 @@ class PreviewWorker:
             except (BrokenPipeError, OSError) as error:
                 self._kill()
                 raise subprocess.SubprocessError('规则预览进程已退出') from error
+            if line is None:
+                # EOF sentinel: the sandbox died mid-request. Report the exit,
+                # never a timeout, so the operator is not sent chasing a regex.
+                code = self._proc.poll() if self._proc is not None else None
+                self._kill()
+                raise subprocess.SubprocessError(f'规则预览进程已退出（退出码 {code}）')
             return json.loads(line)
 
     def close(self):

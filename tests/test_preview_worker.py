@@ -17,7 +17,7 @@ class PreviewWorkerTests(unittest.TestCase):
         self.context = RuntimeContext.load(ROOT / "deployment.json")
         self.worker = PreviewWorker(self.context)
         self.addCleanup(self.worker.close)
-        self.policy = json.loads((ROOT / "profiles/default.json").read_text(encoding="utf-8-sig"))
+        self.policy = json.loads((ROOT / "examples/policy.example.json").read_text(encoding="utf-8-sig"))
 
     def payload(self, text="我喜欢示例活动，找搭子一起去", policy=None):
         return {"policy": policy or self.policy, "text": text}
@@ -55,6 +55,31 @@ class PreviewWorkerTests(unittest.TestCase):
         self.assertIsNotNone(process)
         self.worker.close()
         self.assertIsNotNone(process.poll(), "child must not outlive the server")
+
+    def test_crashed_child_is_reported_as_exit_not_as_regex_timeout(self):
+        """EOF must wake the waiter immediately.
+
+        A dead sandbox used to leave the reader thread finishing silently, so
+        evaluate() waited out its whole deadline and the operator was told the
+        regex timed out. The crash has to surface as a process error, fast.
+        """
+        import threading
+        hostile = json.loads(json.dumps(self.policy))
+        hostile.setdefault("rules", {})["promotion_yes"] = ["(a+)+$"]
+        self.worker.evaluate(self.payload())  # spawn and warm up
+        process = self.worker._proc
+        timer = threading.Timer(0.15, process.kill)
+        timer.start()
+        self.addCleanup(timer.cancel)
+
+        started = time.perf_counter()
+        with self.assertRaises(subprocess.SubprocessError) as caught:
+            self.worker.evaluate(self.payload("a" * 40 + "b", hostile), timeout=5.0)
+        elapsed = time.perf_counter() - started
+
+        self.assertNotIsInstance(caught.exception, subprocess.TimeoutExpired)
+        self.assertLess(elapsed, 2.0, f"崩溃必须在哨兵到达时立即返回，实际 {elapsed:.2f}s")
+        self.assertIn("score", self.worker.evaluate(self.payload()), "崩溃后必须能自动重启")
 
 
 if __name__ == "__main__":

@@ -2,6 +2,9 @@
 .venv/
 __pycache__/
 *.py[cod]
+# AI 工作日志、现场记录与个人归档：只留在本机，永不入库
+/.workbuddy/
+/.private-archive/
 /config/
 /profiles/
 /data/

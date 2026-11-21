@@ -62,8 +62,9 @@ $g.Dispose()
 $bmp.Dispose()
 $ms.Dispose()
 
-# 封装为标准 Windows ICO
-$fs = [System.IO.File]::Create("[REDACTED]")
+# 封装为标准 Windows ICO（输出路径随脚本位置解析，不绑定任何本机目录）
+$projectRoot = Split-Path -Parent $PSScriptRoot
+$fs = [System.IO.File]::Create((Join-Path $projectRoot "app.ico"))
 $bw = New-Object System.IO.BinaryWriter($fs)
 
 $bw.Write([UInt16]0) # Reserved

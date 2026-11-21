@@ -21,7 +21,7 @@ from content_screening.account_repository import SCHEMA, migrate  # noqa: E402
 
 NEW_TABLES = ("accounts", "account_profile_history", "account_content_links",
               "interest_evidence", "interest_profiles", "interest_profile_versions",
-              "account_attribution_conflicts")
+              "account_attribution_conflicts", "discovery_candidates")
 
 
 def rollback(db):

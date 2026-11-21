@@ -43,3 +43,12 @@ test('a full snapshot replaces previous rows instead of appending', () => {
   })
   assert.deepEqual(merged.captured.map(item => item.id), ['fresh'])
 })
+
+test('rows without an id are not folded into a single entry', () => {
+  const merged = mergeLive({ ...previous, captured: [] }, {
+    run_id: 'run', incremental: true, next_seq: 'opaque',
+    captured_delta: [{ platform: 'douyin', text: 'no id A' }, { platform: 'douyin', text: 'no id B' }],
+    candidates_delta: []
+  })
+  assert.equal(merged.captured.length, 2)
+})

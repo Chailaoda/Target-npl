@@ -76,6 +76,10 @@ def extract_commenters(context, post_source_hashes):
                     "account_key": row["account_key"],
                     "source_content_hash": row["source_hash"],
                     "parent_content_id": parent,
+                    # The seed post this comment belongs to, not the comment's
+                    # own hash: without it the candidate loses its attribution
+                    # and social-signal scoring can never link it back.
+                    "post_source_hash": post_hash_to_owner.get(parent, ""),
                 })
     return results
 
@@ -103,7 +107,7 @@ def mine_and_register(context, min_score=_DEFAULT_MIN_SCORE,
             "discovery_path": "deep_thread",
             "confidence": confidence,
             "source_account_key": post_hash_owners.get(
-                c["source_content_hash"], ""),
+                c["post_source_hash"], ""),
             "source_content_hash": c["source_content_hash"],
         })
 

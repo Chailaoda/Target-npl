@@ -91,7 +91,7 @@ $bw.Write([UInt32]22) # Image offset (6 + 16 = 22)
 $bw.Write($pngBytes)
 $bw.Flush()
 
-$targetPath = "[REDACTED]"
+$targetPath = Join-Path (Split-Path -Parent $PSScriptRoot) "app.ico"
 [System.IO.File]::WriteAllBytes($targetPath, $icoStream.ToArray())
 $bw.Dispose()
 $icoStream.Dispose()

@@ -187,9 +187,12 @@ def run(input_path, policy_path, db_path, output, mode="rules", connection_path=
         if mode == "ark":
             concurrency = max(1, min(int((config or {}).get("llm_concurrency", 4)), 6))
         reserved = 0
+        reserved_date = None
         if budget is not None and mode == "ark":
             wanted = sum(1 for _, record, *_ in pending_items if record["text"].strip())
-            reserved = budget.reserve_api_calls(wanted)
+            # Keep the charge date: a batch can finish after UTC midnight and
+            # must refund the file it actually drew from.
+            reserved, reserved_date = budget.reserve_api_calls(wanted, with_date=True)
             if reserved < wanted:
                 # Give back the tail we were not granted; it stays 'pending' for
                 # the next batch instead of being called without a budget.
@@ -266,7 +269,7 @@ def run(input_path, policy_path, db_path, output, mode="rules", connection_path=
                                 pending.cancel()
         finally:
             if reserved:
-                budget.release_api_calls(max(0, reserved - calls))
+                budget.release_api_calls(max(0, reserved - calls), reserved_date)
             with db:
                 remaining = db.execute("SELECT count(*) FROM v2_tasks WHERE job_id=? AND status NOT IN ('completed','needs_review')", (job_id,)).fetchone()[0]
                 review_count = db.execute("SELECT count(*) FROM v2_tasks WHERE job_id=? AND status='needs_review'", (job_id,)).fetchone()[0]
@@ -438,20 +441,22 @@ def pending_reviews(db_path, run_id=None, limit=50):
         raise ValueError("复核队列数量应为 1–200 的整数")
     if run_id is not None and (not isinstance(run_id, str) or not re.fullmatch(r"[0-9a-f]{32}", run_id)):
         raise ValueError("run_id 无效")
-    query = """SELECT t.analysis_key,t.job_id,t.status,t.error_code,s.source_json,a.result_json,r.decision
-        FROM v2_tasks t JOIN v2_sources s ON s.source_hash=t.source_hash
+    where = """ FROM v2_tasks t JOIN v2_sources s ON s.source_hash=t.source_hash
         LEFT JOIN v2_analyses a ON a.analysis_key=t.analysis_key
         LEFT JOIN v2_reviews r ON r.analysis_key=t.analysis_key
         WHERE t.status='needs_review'
           AND (r.decision IS NULL OR r.decision='uncertain')"""
     params = []
     if run_id:
-        query += " AND t.job_id=?"
+        where += " AND t.job_id=?"
         params.append(run_id)
-    query += " ORDER BY t.analysis_key LIMIT ?"
-    params.append(limit)
+    query = """SELECT t.analysis_key,t.job_id,t.status,t.error_code,s.source_json,a.result_json,r.decision""" \
+        + where + " ORDER BY t.analysis_key LIMIT ?"
     with closing(connect(db_path, readonly=True)) as db:
-        rows = db.execute(query, params).fetchall()
+        # `total` is the size of the whole queue, not of this page: the workbench
+        # must be able to say "50 of 137" instead of silently reporting 50.
+        total = db.execute("SELECT count(*)" + where, params).fetchone()[0]
+        rows = db.execute(query, params + [limit]).fetchall()
     items = []
     for row in rows:
         source = json.loads(row["source_json"])
@@ -472,7 +477,7 @@ def pending_reviews(db_path, run_id=None, limit=50):
             "status": row["status"],
             "error_code": row["error_code"] or "",
         })
-    return {"items": items, "total": len(items)}
+    return {"items": items, "total": total}
 
 
 def review_many(db_path, items):

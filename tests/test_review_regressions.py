@@ -1,10 +1,13 @@
 import copy
 import json
+from contextlib import closing
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from content_screening.db_access import provision_legacy
 from content_screening.normalization import normalize
 from content_screening.rules_v2 import load_policy, local_analyze, apply_decision
 from content_screening import workflow
@@ -39,6 +42,43 @@ class ReviewRegressions(unittest.TestCase):
                                           analyzer=lambda record, context: local_analyze(record, self.policy, context))
                 self.assertEqual(result['status'], 'completed')
                 self.assertEqual(result['api_calls'], 1)
+
+
+class PendingQueueTotal(unittest.TestCase):
+    """The queue reports its real size, not the size of the current page."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.job_id = "a" * 28 + "abcd"
+        self.db_path = Path(self.temp.name) / "queue.sqlite3"
+        provision_legacy(self.db_path)
+        with closing(sqlite3.connect(self.db_path)) as db, db:
+            for index in range(60):
+                source_hash = f"source-{index:03d}"
+                analysis_key = f"analysis{index:024d}"[:32]
+                db.execute("INSERT INTO v2_sources VALUES (?,?,?)",
+                           (source_hash, f"key-{index}", json.dumps({"platform": "douyin", "content_id": str(index),
+                                                                    "text": f"示例活动找搭子 {index}"},
+                                                                   ensure_ascii=False)))
+                db.execute("INSERT INTO v2_analyses VALUES (?,?,?,?,?,?)",
+                           (analysis_key, source_hash, "policy", "{}",
+                            json.dumps({"score": 70, "stance": "positive", "intent": "seeking_company"},
+                                       ensure_ascii=False), "2026-01-01T00:00:00+00:00"))
+                db.execute("INSERT INTO v2_tasks(job_id, source_hash, analysis_key, status) VALUES (?,?,?,?)",
+                           (self.job_id, source_hash, analysis_key, "needs_review"))
+
+    def test_total_counts_the_whole_queue_not_the_page(self):
+        page = workflow.pending_reviews(self.db_path, limit=50)
+        self.assertEqual(len(page["items"]), 50)
+        self.assertEqual(page["total"], 60, "总数必须来自 COUNT(*)，不能被 LIMIT 截断")
+
+    def test_run_filter_applies_to_the_total_too(self):
+        page = workflow.pending_reviews(self.db_path, run_id=self.job_id, limit=10)
+        self.assertEqual(len(page["items"]), 10)
+        self.assertEqual(page["total"], 60)
+        other = workflow.pending_reviews(self.db_path, run_id="f" * 32, limit=10)
+        self.assertEqual(other["total"], 0)
 
 
 if __name__ == '__main__':

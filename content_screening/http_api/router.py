@@ -64,11 +64,16 @@ def optional_keys(schema):
 
 
 def validate_body(schema, body):
-    """Reject unknown keys and missing required ones before any handler runs."""
-    if schema is None:
-        return
+    """Reject unknown keys and missing required ones before any handler runs.
+
+    A JSON object is required even when a route declares no schema: handlers
+    index ``h.body`` by key, and a list or scalar would surface as an unrelated
+    TypeError deep inside the route instead of a clean 400.
+    """
     if not isinstance(body, dict):
         raise ValueError("请求体必须是 JSON 对象")
+    if schema is None:
+        return
     allowed = required_keys(schema) | optional_keys(schema)
     if set(body) - allowed:
         raise ValueError("请求包含未定义字段")

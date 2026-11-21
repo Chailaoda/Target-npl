@@ -130,18 +130,25 @@ class PublicAccountPipelineTests(unittest.TestCase):
         self.assertEqual({i["account_key"] for i in result["items"]}, keys)
         self.assertEqual(self.service.accounts()["total"], 2)
     def test_receipt_path_is_anchored_to_project_after_vendor_chdir(self):
+        """A relative receipt is project-relative even after the launcher chdirs.
+
+        The test must not require the vendor fork to be installed: any working
+        directory other than the project root reproduces the original hazard.
+        """
         import os
+        import tempfile
         import uuid
         from scripts.mediacrawler_collect import publish_result
         previous = Path.cwd()
         target = ROOT / f"output/collections/public-account-trial-receipt-path-{uuid.uuid4().hex}.json"
         self.addCleanup(target.unlink, missing_ok=True)
-        try:
-            os.chdir(ROOT / "vendor/MediaCrawler-controlled")
-            publish_result({"status": "completed", "records": 0},
-                           target.relative_to(ROOT).as_posix())
-        finally:
-            os.chdir(previous)
+        with tempfile.TemporaryDirectory() as elsewhere:
+            try:
+                os.chdir(elsewhere)
+                publish_result({"status": "completed", "records": 0},
+                               target.relative_to(ROOT).as_posix())
+            finally:
+                os.chdir(previous)
         self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["status"], "completed")
 
 

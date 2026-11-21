@@ -58,7 +58,9 @@ def _neighbor_scores(pool_db, confirmed_keys):
                 related.update(threads.get(thread, ()))
             by_account[account_key] = row["id"], related
 
-        if threads:
+        if threads and by_account:
+            # No new candidates means no account keys: `IN ()` is a syntax
+            # error in SQLite, so the empty batch must be skipped explicitly.
             keys = tuple(by_account)
             placeholders = ", ".join("?" for _ in keys)
             for row in pool_db.execute("""

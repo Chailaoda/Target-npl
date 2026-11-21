@@ -39,9 +39,20 @@ npm --prefix control-web run build
 .\.venv\Scripts\python.exe -X utf8 scripts/start_control.py --open
 ```
 
-`init_local.py` 只创建缺失配置，不覆盖已有文件；首次运行还会显式创建一个已迁移的空数据库，之后运行改为保留现有库。运行时的预检仍然失败关闭，不会自动发明缺失或损坏的业务库。`config/`、`profiles/` 在生成后由 Git 忽略；`deployment.json` 是本仓库提供的可移植清单，`app_root`/`state_root` = `"."` 指向仓库自身。复制到任意盘符或另一台机器后，需重跑 `npm run build` 和 `scripts/build_release.py`，再执行预检。示例关键词“示例活动”仅用于离线测试，请在本机修改后再执行采集。
+`init_local.py` 只创建缺失配置，不覆盖已有文件；首次运行会显式创建一个已迁移的空数据库，升级后运行会把旧库补齐到最新 schema，之后运行改为保留现有库。运行时的预检仍然失败关闭，不会自动发明缺失或损坏的业务库。`config/`、`profiles/` 在生成后由 Git 忽略；`deployment.json` 是本仓库提供的可移植清单，`app_root`/`state_root` = `"."` 指向仓库自身。复制到任意盘符或另一台机器后，需重跑 `npm run build` 和 `scripts/build_release.py`，再执行预检；漏掉构建时预检返回 `FRONTEND_BUILD_MISSING` 并直接列出三条命令。示例关键词“示例活动”仅用于离线测试，请在本机修改后再执行采集。
 
 Web 服务仅监听本机。任务会保存不可变版本；人工锁定字段、ETag 冲突检测、采集额度与模型调用额度仍由代码校验。地点和时间条件是内容证据的后处理，不是平台原生搜索过滤。
+
+## 发布边界与提交门禁
+
+本仓库是脱敏源码分发版，`.workbuddy/`（AI 工作日志）、`.private-archive/`（历史方案与现场记录）、`config/`、`profiles/`、`data/`、`output/` 只留本机，永不入库。边界说明与历史重写步骤见 [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)。
+
+提交前启用一次本地钩子，之后每次 `git commit` 都会扫描暂存区中的越界路径与本机绝对路径：
+
+```powershell
+git config core.hooksPath .githooks
+python -X utf8 scripts/check_repo_hygiene.py
+```
 
 ## MediaCrawler 依赖
 
@@ -113,9 +124,13 @@ MCP 服务入口为 `scripts/task_mcp.py`；客户端示例位于 `examples/mcp-
 .\.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests
 node --test tests/test_douyin_dom.cjs
 npm --prefix control-web test
+npm --prefix control-web run lint
 npm --prefix control-web run build
+python -X utf8 scripts/check_repo_hygiene.py
 uvx ruff check content_screening scripts tests
 ```
+
+`npm run lint` 使用已声明的 eslint 与 typescript-eslint（`control-web/eslint.config.js`），在干净克隆上装完依赖即可运行，不再出现“命令不存在”。后端用例不依赖 `vendor/MediaCrawler-controlled`：需要验证“切换到 vendor 目录后路径仍锚定项目”的用例改用临时目录，受控 fork 缺失时也能跑完整套。
 
 `uvx ruff` 使用 `pyproject.toml` 中声明的语法/未定义名称门禁（E9、F63、F7、F82）。它不是运行时依赖，但合并前必须执行；本次复核发现的 `NameError` 正属于 F82 的拦截范围。
 

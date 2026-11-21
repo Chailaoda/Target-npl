@@ -99,5 +99,38 @@ class ControlTests(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as error:opener.open(url+'/../config/connection.json')
         self.assertEqual(error.exception.code,404)
 
+    def test_api_error_contract_distinguishes_client_and_server_mistakes(self):
+        server=make_server(0,self.store);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        self.addCleanup(server.server_close);self.addCleanup(server.shutdown)
+        url=f'http://127.0.0.1:{server.server_port}'
+        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(url+'/api/state') as response:state=json.load(response)
+        def post(route,body):
+            req=urllib.request.Request(url+route,data=json.dumps(body).encode(),
+                headers={'Content-Type':'application/json','Origin':url,'X-Control-Token':state['token']})
+            return opener.open(req)
+        def code_of(route,body):
+            with self.assertRaises(urllib.error.HTTPError) as error:post(route,body)
+            with error.exception as response:payload=json.load(response)
+            return error.exception.code,payload
+
+        # A JSON array on the schema-less task route is a client mistake (400),
+        # not an internal TypeError (500).
+        status,payload=code_of('/api/tasks/status',['run_id'])
+        self.assertEqual(status,400)
+        self.assertIn('JSON 对象',payload['error'])
+
+        # An unknown plan id is a missing resource, not a server failure.
+        status,payload=code_of('/api/tasks/save-draft',
+            {'plan_id':'0'*32,'etag':'x','bundle':state['bundle']})
+        self.assertEqual(status,404)
+        self.assertIn('计划不存在',payload['error'])
+
+        status,_=code_of('/api/tasks/status',{'unexpected':1})
+        self.assertEqual(status,400)
+
+        status,_=code_of('/api/tasks/not-a-method',{})
+        self.assertEqual(status,404)
+
 
 if __name__=='__main__':unittest.main()

@@ -13,8 +13,14 @@ type LiveDelta = LiveData & {
 const FEED_LIMIT = 400
 const CANDIDATE_LIMIT = 200
 
+/**
+ * Merge by id, but never collapse rows that have none.
+ *
+ * A Map keyed by `item.id` folds every id-less row into one entry, silently
+ * losing feed items. Identical payloads still dedupe; distinct ones survive.
+ */
 const keyed = <T extends { id?: string }>(items: T[]) =>
-  Array.from(new Map(items.map(item => [item.id, item])).values())
+  Array.from(new Map(items.map(item => [item.id ?? JSON.stringify(item), item])).values())
 
 export function mergeLive(previous: LiveData | null, incoming: LiveDelta): LiveData {
   if (!incoming.incremental || incoming.next_seq === undefined) return incoming
@@ -37,6 +43,10 @@ export function useRunStream(api: Api, enabled: boolean) {
   const [runState, setRunState] = useState<RunState | null>(null)
   const [liveData, setLiveData] = useState<LiveData | null>(null)
   const [liveError, setLiveError] = useState('')
+  // Bumped by the review workbench. A terminal run stops polling, so without
+  // this signal the monitor page would keep showing the pre-review snapshot.
+  const [refreshTick, setRefreshTick] = useState(0)
+  const appliedTick = useRef(0)
   const cursor = useRef<string | number>(0)
   const liveRunId = useRef<string | null>(null)
 
@@ -52,8 +62,12 @@ export function useRunStream(api: Api, enabled: boolean) {
   useEffect(() => {
     if (!runState) return
     const runId = runState.run_id
-    if (liveRunId.current !== runId) {
+    const forced = appliedTick.current !== refreshTick
+    appliedTick.current = refreshTick
+    if (forced || liveRunId.current !== runId) {
       liveRunId.current = runId
+      // A forced refresh must drop the cursor: an incremental delta would
+      // append to rows the operator just removed in the review workbench.
       cursor.current = 0
       setLiveData(null)
     }
@@ -77,6 +91,8 @@ export function useRunStream(api: Api, enabled: boolean) {
           if (typeof live.next_seq === 'string' || typeof live.next_seq === 'number') {
             cursor.current = live.next_seq
           }
+          // mergeLive replaces everything when the response is a full snapshot,
+          // which is what a forced refresh requests.
           setLiveData(previous => mergeLive(previous, live))
         }
         if (status) setRunState(status)
@@ -105,8 +121,9 @@ export function useRunStream(api: Api, enabled: boolean) {
       cancelled = true
       if (timer) clearTimeout(timer)
     }
-  }, [api, runState?.run_id, runState?.status])
+  }, [api, runState?.run_id, runState?.status, refreshTick])
 
   const running = !!runState && ['queued', 'running'].includes(runState.status)
-  return { runState, setRunState, liveData, liveError, running }
+  const refresh = () => setRefreshTick(value => value + 1)
+  return { runState, setRunState, liveData, liveError, running, refresh }
 }

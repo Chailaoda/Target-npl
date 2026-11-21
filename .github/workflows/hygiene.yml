@@ -1,0 +1,38 @@
+name: hygiene
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Block private paths and personal terms
+        run: python -X utf8 scripts/check_repo_hygiene.py
+
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bootstrap local configuration
+        run: python -X utf8 scripts/init_local.py
+      - name: Run backend tests
+        run: python -X utf8 -m unittest discover -s tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Frontend unit tests
+        working-directory: control-web
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+          npm run build

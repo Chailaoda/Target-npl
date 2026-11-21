@@ -22,7 +22,7 @@ class InterestApiTests(unittest.TestCase):
         self.root = self.fixture.root
         self.context = self.fixture.context
         self.service = self.fixture.service
-        for relative in ("profiles/default.json", "profiles/music_festival_v2.json", "config/collection.json"):
+        for relative in ("profiles/default.json", "config/collection.json"):
             target = self.root / relative
             target.parent.mkdir(exist_ok=True)
             target.write_bytes((ROOT / relative).read_bytes())

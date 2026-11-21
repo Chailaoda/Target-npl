@@ -40,7 +40,7 @@ def _find_job_db(root, job_id):
     """
     import sqlite3
     from pathlib import Path
-    from .db_access import resolve_db_for
+    from .db_access import connect as connect_db, resolve_db_for
     from .runtime_context import RuntimeErrorBase
     ordered = []
     try:
@@ -54,12 +54,13 @@ def _find_job_db(root, job_id):
         if not path.is_file():
             continue
         try:
-            with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
+            # One connection policy for every reader: busy_timeout + query_only.
+            with closing(connect_db(path, readonly=True)) as db:
                 if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='v2_jobs'").fetchone():
                     continue
                 if db.execute("SELECT 1 FROM v2_jobs WHERE job_id=?", (job_id,)).fetchone():
                     return path
-        except sqlite3.Error:
+        except (sqlite3.Error, RuntimeErrorBase):
             continue
     return None
 
@@ -245,9 +246,8 @@ def live(service,run_id,since_seq=None):
     candidates=[];processed=0;review=0
     db_path=_find_job_db(service.root,job_id) if job_id else None
     if db_path:
-        import sqlite3
-        with closing(sqlite3.connect(db_path.resolve().as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
-            db.row_factory=sqlite3.Row
+        from .db_access import connect as connect_db
+        with closing(connect_db(db_path, readonly=True)) as db:
             job=db.execute('SELECT * FROM v2_jobs WHERE job_id=?',(job_id,)).fetchone()
             if job:
                 for item in _projected_job_items(db_path,db,job):

@@ -104,7 +104,11 @@ def save_draft(h):
     plan_id = h.body['plan_id']
     if not isinstance(plan_id, str) or len(plan_id) != 32 or any(c not in '0123456789abcdef' for c in plan_id):
         raise ValueError('plan_id 无效')
-    plan = json.loads((h.store.root / 'data/task-plans' / f'{plan_id}.json').read_text(encoding='utf-8'))
+    plan_path = h.store.root / 'data/task-plans' / f'{plan_id}.json'
+    if not plan_path.is_file():
+        # A stale plan id is a client-side condition: 404, never a 500.
+        return h.send(404, {'error': '计划不存在或已过期，请重新生成计划'})
+    plan = json.loads(plan_path.read_text(encoding='utf-8'))
     if plan['base_etag'] != h.body['etag']:
         from ..control_server import Conflict
         raise Conflict('计划基础版本不一致，请重新读取')

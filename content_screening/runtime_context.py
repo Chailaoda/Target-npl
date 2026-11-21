@@ -201,7 +201,7 @@ def _iter_release_files(root):
     declared_files = (
         "THIRD_PARTY_NOTICES.md",
         "launch.vbs", "启动工作台.bat", "打开规则控制端.cmd", "配置方舟密钥.cmd",
-        "运行[REDACTED]筛选.cmd",
+        "运行筛选任务.cmd",
     )
     def walk(folder):
         import os
@@ -253,8 +253,17 @@ def release_payload(context):
         if exclude_web and relative.startswith("build/"):
             relative = relative.removeprefix("build/")
         files[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
-    if not files or "content_screening/runtime_context.py" not in files or not any(name.endswith("/dist/index.html") for name in files):
-        raise RuntimeErrorBase("RELEASE_PAYLOAD_EMPTY", "release payload is missing required application or frontend files")
+    if not files or "content_screening/runtime_context.py" not in files:
+        raise RuntimeErrorBase("RELEASE_PAYLOAD_EMPTY", "release payload is missing required application files")
+    if not any(name.endswith("/dist/index.html") for name in files):
+        # A source checkout has no built frontend. That is a setup step, not a
+        # damaged repository: name the three commands instead of failing with a
+        # generic "payload empty".
+        raise RuntimeErrorBase(
+            "FRONTEND_BUILD_MISSING",
+            "control-web/dist 未构建（构建产物不入库）：先执行 "
+            "npm --prefix control-web install && npm --prefix control-web run build，"
+            "再执行 python -X utf8 scripts/build_release.py")
     return files
 
 

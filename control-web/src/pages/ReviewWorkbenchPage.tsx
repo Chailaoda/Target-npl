@@ -19,11 +19,17 @@ export const nextIndex = (current: number, delta: number, length: number): numbe
   return candidate
 }
 
-type Props = { api: Api; notices: { notify: (t: string) => void; fail: (t: string) => void } }
+type Props = {
+  api: Api
+  notices: { notify: (t: string) => void; fail: (t: string) => void }
+  /** Lets the monitor page drop its cached snapshot after a decision. */
+  onReviewed?: () => void
+}
 
 /** Two-pane human review: attribution conflicts on the left, queue on the right. */
-export default function ReviewWorkbenchPage({ api, notices }: Props) {
+export default function ReviewWorkbenchPage({ api, notices, onReviewed }: Props) {
   const [reviews, setReviews] = useState<ReviewItem[]>([])
+  const [queueTotal, setQueueTotal] = useState(0)
   const [conflicts, setConflicts] = useState<Conflict[]>([])
   const [rIndex, setRIndex] = useState(0)
   const [cIndex, setCIndex] = useState(0)
@@ -33,10 +39,11 @@ export default function ReviewWorkbenchPage({ api, notices }: Props) {
   const load = useCallback(async () => {
     try {
       const [queue, conflictList] = await Promise.all([
-        api<{ items: ReviewItem[] }>('/api/reviews/pending?limit=50'),
+        api<{ items: ReviewItem[]; total?: number }>('/api/reviews/pending?limit=50'),
         api<{ items: Conflict[] }>('/api/accounts/conflicts?status=pending&limit=50')
       ])
       setReviews(queue.items || [])
+      setQueueTotal(queue.total ?? (queue.items || []).length)
       setConflicts(conflictList.items || [])
       setRIndex(0)
       setCIndex(0)
@@ -57,6 +64,8 @@ export default function ReviewWorkbenchPage({ api, notices }: Props) {
     setBusy(true)
     try {
       await api('/api/reviews', { items: [{ analysis_key: item.analysis_key, decision }] })
+      setQueueTotal(total => Math.max(0, total - 1))
+      onReviewed?.()
       notices.notify(decision === 'accept' ? '已接受当前结论并归档' : '已驳回并移出候选')
     } catch (error) {
       setReviews(previous)
@@ -84,6 +93,7 @@ export default function ReviewWorkbenchPage({ api, notices }: Props) {
         chosen_key: chosenKey,
         note: '复核工作台人工裁决'
       })
+      onReviewed?.()
       notices.notify(`已确认归属：${chosenKey}`)
     } catch (error) {
       setConflicts(previous)
@@ -129,7 +139,7 @@ export default function ReviewWorkbenchPage({ api, notices }: Props) {
     <div className="review-page">
       <div className="review-bar">
         <span className={`review-tab ${pane === 'review' ? 'on' : ''}`} onClick={() => setPane('review')} role="button" tabIndex={0}>
-          复核队列 {reviews.length}
+          复核队列 {reviews.length}{queueTotal > reviews.length ? ` / 共 ${queueTotal} 条` : ''}
         </span>
         <span className={`review-tab ${pane === 'conflict' ? 'on' : ''}`} onClick={() => setPane('conflict')} role="button" tabIndex={0}>
           归属冲突 {conflicts.length}
