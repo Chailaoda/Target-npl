@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, GitCompare, RefreshCw, ShieldQuestion } from 'lucide-react'
 import Card from '../components/Card'
 import type { Api } from '../lib/apiClient'
@@ -107,10 +107,14 @@ export default function ReviewWorkbenchPage({ api, notices, onReviewed }: Props)
   // Keep ONE window listener. Re-registering it on every state change leaves a
   // gap between the previous effect's cleanup and the next effect's registration
   // where a keypress is silently dropped (e.g. pressing J right after the queue
-  // loads). The ref is updated during render so the listener always reads the
-  // same values the DOM currently shows.
-  const latest = useRef({ pane, reviews, conflicts, rIndex, cIndex, busy, submitReview, resolveConflict })
-  latest.current = { pane, reviews, conflicts, rIndex, cIndex, busy, submitReview, resolveConflict }
+  // loads). Only the values the handler actually reads live in the ref; the
+  // rest are captured by the submit/resolve closures. useLayoutEffect publishes
+  // the latest snapshot during commit, so concurrent rendering / StrictMode
+  // never sees a half-updated ref.
+  const latest = useRef({ pane, reviews, conflicts, submitReview, resolveConflict })
+  useLayoutEffect(() => {
+    latest.current = { pane, reviews, conflicts, submitReview, resolveConflict }
+  })
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

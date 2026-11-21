@@ -33,6 +33,16 @@ jobs:
       - name: Frontend unit tests
         working-directory: control-web
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm test
           npm run build
+      # This job IS the cross-platform check: ubuntu-latest checks out with LF
+      # (see .gitattributes) and vite produces different bundle bytes than the
+      # Windows developer machine. --preflight must pass WITHOUT regenerating
+      # the committed manifest, and must still pass after regenerating it.
+      - name: Release preflight on a clean Linux checkout
+        run: python -X utf8 -m content_screening.control_server --preflight
+      - name: Regenerated manifest stays consistent
+        run: |
+          python -X utf8 scripts/build_release.py
+          python -X utf8 -m content_screening.control_server --preflight

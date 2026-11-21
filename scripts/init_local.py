@@ -76,8 +76,11 @@ def _report_frontend():
     print(
         'Frontend build missing (control-web/dist is gitignored).\n'
         'Run these once before --preflight or the control server:\n'
-        '  npm --prefix control-web install\n'
+        '  npm --prefix control-web ci\n'
         '  npm --prefix control-web run build\n'
+        'The committed release manifest hashes source only (LF-normalized),\n'
+        'so --preflight then passes without running build_release.py.\n'
+        'Only regenerate the manifest when release payload source changes:\n'
         '  python -X utf8 scripts/build_release.py'
     )
 

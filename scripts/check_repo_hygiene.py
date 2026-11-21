@@ -120,8 +120,11 @@ def load_private_rules(root=None):
 
 
 def _git(*args):
+    # core.quotePath=false keeps non-ASCII (Chinese) filenames as real UTF-8
+    # instead of quoted octal escapes. Without it, Path(path).suffix becomes
+    # '.md"' and the file is silently skipped on Linux / ubuntu-latest CI.
     result = subprocess.run(
-        ["git", "-C", str(ROOT), *args],
+        ["git", "-c", "core.quotePath=false", "-C", str(ROOT), *args],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     if result.returncode:

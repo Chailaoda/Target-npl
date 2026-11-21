@@ -20,6 +20,26 @@ class RuntimeErrorBase(RuntimeError):
         self.code = code
 
 
+# A release identity must be reproducible from a git clone on ANY operating
+# system. Hashing raw bytes made it depend on core.autocrlf: the same source
+# produced CRLF on Windows and LF on Linux, so --preflight failed on every
+# foreign checkout. Text payloads are normalized CRLF -> LF before hashing;
+# binaries are hashed verbatim.
+_NORMALIZED_SUFFIXES = {
+    ".py", ".md", ".json", ".jsonl", ".ts", ".tsx", ".js", ".cjs", ".mjs",
+    ".css", ".html", ".ps1", ".bat", ".cmd", ".vbs", ".sh", ".yml", ".yaml",
+    ".toml", ".txt", ".example", ".gitattributes", ".gitignore", ".cfg", ".ini",
+    "",
+}
+
+
+def _payload_bytes(path):
+    raw = path.read_bytes()
+    if b"\0" not in raw[:1024] and path.suffix.lower() in _NORMALIZED_SUFFIXES:
+        return raw.replace(b"\r\n", b"\n")
+    return raw
+
+
 def load_deployment(path=None):
     candidate = Path(path or os.environ.get("TARGET_NPL_DEPLOYMENT", Path(__file__).resolve().parents[1] / "deployment.json"))
     if not candidate.is_file():
@@ -104,7 +124,7 @@ class RuntimeContext:
         # paths would make --preflight fail on every other clone.
         instance.update(policy=self.policy, features=self.deployment.get("features", {}))
         project_file = self.app_root / "pyproject.toml"
-        instance["pyproject_sha256"] = hashlib.sha256(project_file.read_bytes()).hexdigest() if project_file.is_file() else None
+        instance["pyproject_sha256"] = hashlib.sha256(_payload_bytes(project_file)).hexdigest() if project_file.is_file() else None
         instance_binding = hashlib.sha256(json.dumps(instance, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         return {
             "service": self.deployment["service"],
@@ -210,6 +230,7 @@ def _iter_release_files(root):
     )
     def walk(folder):
         import os
+        dist_index = source / ("build/control-web/dist" if exclude_web else "control-web/dist") / "index.html"
         for parent, directories, filenames in os.walk(folder, followlinks=False):
             directories[:] = sorted(name for name in directories if name not in {".git", "node_modules", "__pycache__", ".venv"})
             for name in sorted(filenames):
@@ -220,11 +241,13 @@ def _iter_release_files(root):
                 if relative == "control-web/dist" or relative.startswith("control-web/dist/") or relative == "build/control-web/dist" or relative.startswith("build/control-web/dist/"):
                     if relative.startswith("build/") != exclude_web:
                         continue
-                    index = path.parent.parent / "index.html"
-                    if not index.is_file():
-                        raise RuntimeErrorBase("RELEASE_DIGEST_MISMATCH", "frontend entrypoint is missing")
+                    if not dist_index.is_file():
+                        raise RuntimeErrorBase(
+                            "FRONTEND_BUILD_MISSING",
+                            "control-web/dist/index.html 未生成：先执行 "
+                            "npm --prefix control-web install && npm --prefix control-web run build")
                     if relative != "control-web/dist/index.html" and relative != "build/control-web/dist/index.html":
-                        if path.name not in index.read_text(encoding="utf-8"):
+                        if path.name not in dist_index.read_text(encoding="utf-8"):
                             continue
                     yield path
                     continue
@@ -250,25 +273,36 @@ def _iter_release_files(root):
 
 
 def release_payload(context):
-    """Hash exact declared files; unrelated retained files cannot alter identity."""
+    """Hash declared SOURCE files; keep the frontend build out of the digest.
+
+    ``control-web/dist`` is gitignored and rebuilt locally. vite output is not
+    guaranteed to be byte-identical across operating systems, so locking its
+    bytes into a committed manifest made cross-platform --preflight impossible.
+    It is still validated for presence (a built entrypoint and its referenced
+    assets must exist), but never hashed into the release identity.
+    """
     source, exclude_web = _release_source(context.app_root)
     files = {}
+    frontend_entries = []
     for path in _iter_release_files(context.app_root):
         relative = path.relative_to(source).as_posix()
         if exclude_web and relative.startswith("build/"):
             relative = relative.removeprefix("build/")
-        files[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+        if "/dist/" in relative or relative.endswith("/dist/index.html"):
+            frontend_entries.append(relative)
+            continue
+        files[relative] = hashlib.sha256(_payload_bytes(path)).hexdigest()
     if not files or "content_screening/runtime_context.py" not in files:
         raise RuntimeErrorBase("RELEASE_PAYLOAD_EMPTY", "release payload is missing required application files")
-    if not any(name.endswith("/dist/index.html") for name in files):
+    if not any(name.endswith("/dist/index.html") for name in frontend_entries):
         # A source checkout has no built frontend. That is a setup step, not a
-        # damaged repository: name the three commands instead of failing with a
+        # damaged repository: name the commands instead of failing with a
         # generic "payload empty".
         raise RuntimeErrorBase(
             "FRONTEND_BUILD_MISSING",
-            "control-web/dist 未构建（构建产物不入库）：先执行 "
-            "npm --prefix control-web install && npm --prefix control-web run build，"
-            "再执行 python -X utf8 scripts/build_release.py")
+            "control-web/dist 未构建（构建产物不入库，也不影响源码摘要）：先执行 "
+            "npm --prefix control-web install && npm --prefix control-web run build；"
+            "若源码有改动再执行 python -X utf8 scripts/build_release.py 重建清单")
     return files
 
 
@@ -298,6 +332,10 @@ def verify_release(context):
     try:
         actual_build, count = build_digest(context)
     except RuntimeErrorBase as error:
+        # Setup errors carry actionable commands. Do not flatten them into a
+        # generic digest mismatch (that previously hid FRONTEND_BUILD_MISSING).
+        if error.code in ("FRONTEND_BUILD_MISSING", "RELEASE_PAYLOAD_EMPTY"):
+            raise
         raise RuntimeErrorBase("RELEASE_DIGEST_MISMATCH", "release payload is incomplete") from error
     deployment = context.deployment
     deployment_matches = all(manifest.get(key) == deployment[key] for key in ("service", "protocol_version", "backend_package", "base_commit"))

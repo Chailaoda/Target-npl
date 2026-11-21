@@ -39,7 +39,7 @@ npm --prefix control-web run build
 .\.venv\Scripts\python.exe -X utf8 scripts/start_control.py --open
 ```
 
-`init_local.py` 只创建缺失配置，不覆盖已有文件；首次运行会显式创建一个已迁移的空数据库，升级后运行会把旧库补齐到最新 schema，之后运行改为保留现有库。运行时的预检仍然失败关闭，不会自动发明缺失或损坏的业务库。`config/`、`profiles/` 在生成后由 Git 忽略；`deployment.json` 是本仓库提供的可移植清单，`app_root`/`state_root` = `"."` 指向仓库自身。复制到任意盘符或另一台机器后，需重跑 `npm run build` 和 `scripts/build_release.py`，再执行预检；漏掉构建时预检返回 `FRONTEND_BUILD_MISSING` 并直接列出三条命令。示例关键词“示例活动”仅用于离线测试，请在本机修改后再执行采集。
+`init_local.py` 只创建缺失配置，不覆盖已有文件；首次运行会显式创建一个已迁移的空数据库，升级后运行会把旧库补齐到最新 schema，之后运行改为保留现有库。运行时的预检仍然失败关闭，不会自动发明缺失或损坏的业务库。`config/`、`profiles/` 在生成后由 Git 忽略；`deployment.json` 是本仓库提供的可移植清单，`app_root`/`state_root` = `"."` 指向仓库自身。示例关键词“示例活动”仅用于离线测试，请在本机修改后再执行采集。
 
 Web 服务仅监听本机。任务会保存不可变版本；人工锁定字段、ETag 冲突检测、采集额度与模型调用额度仍由代码校验。地点和时间条件是内容证据的后处理，不是平台原生搜索过滤。
 
@@ -126,9 +126,27 @@ node --test tests/test_douyin_dom.cjs
 npm --prefix control-web test
 npm --prefix control-web run lint
 npm --prefix control-web run build
+.\.venv\Scripts\python.exe -X utf8 -m content_screening.control_server --preflight
 python -X utf8 scripts/check_repo_hygiene.py
 uvx ruff check content_screening scripts tests
 ```
+
+### 干净克隆的发布预检（跨平台）
+
+`control-web/dist/` 是构建产物，不入库。克隆后按下列顺序执行，**不需要**重跑 `build_release.py` 即可让 `--preflight` 通过：
+
+```bash
+python -X utf8 scripts/init_local.py
+npm --prefix control-web ci
+npm --prefix control-web run build
+python -X utf8 -m content_screening.control_server --preflight
+```
+
+原因：`.gitattributes` 把文本文件锁定为 LF（Windows 启动脚本锁 CRLF），`release_payload()` 对文本再做一次 CRLF→LF 规范化哈希，且**只校验前端构建入口存在、不把 vite 产物字节计入 `build_digest`**（vite 产物不保证跨操作系统比特级一致）。因此 Windows 开发机与 Linux/macOS 克隆算出的源码摘要相同，`instance_binding` 也不含本机路径。
+
+只有当**改动了发布载荷内的源码**时，才需要在提交前重跑 `python -X utf8 scripts/build_release.py` 重建 `integration_manifest.json`；漏掉构建时预检返回 `FRONTEND_BUILD_MISSING` 并直接列出命令。CI（`.github/workflows/hygiene.yml`，ubuntu-latest）覆盖「不重建清单直接预检」与「重建清单后预检」两条路径。
+
+`integration_manifest.json` 中的 `integration_head` 是**生成清单时的基线父提交**（自引用限制使它无法写入自身提交 SHA），`verify_release()` 不校验该字段；`base_commit` 则是重写历史后的根提交，参与实例绑定校验。
 
 `npm run lint` 使用已声明的 eslint 与 typescript-eslint（`control-web/eslint.config.js`），在干净克隆上装完依赖即可运行，不再出现“命令不存在”。后端用例不依赖 `vendor/MediaCrawler-controlled`：需要验证“切换到 vendor 目录后路径仍锚定项目”的用例改用临时目录，受控 fork 缺失时也能跑完整套。
 

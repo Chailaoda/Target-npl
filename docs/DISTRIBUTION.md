@@ -50,9 +50,20 @@ CI 中的同等检查见 `.github/workflows/hygiene.yml`。
 仅用新提交删除文件**不会**抹除历史。需要清洗时按下列顺序执行（清洗脚本是本地一次性工具，放在 `.private-archive/scripts/`，**不随仓库分发**，因为它会列出被删除的文件名）：
 
 1. 先用 `git bundle create` 完整备份所有引用。
-2. `git filter-repo --invert-paths` 移除私有路径，`--mailmap` 统一提交邮箱，必要时 `--message-callback` 清理提交信息。
+2. `git filter-repo --invert-paths` 移除私有路径，`--replace-text` 用**正则**覆盖盘符路径的斜杠/反斜杠两种写法，`--mailmap` 统一提交邮箱，`--message-callback` 清理提交信息里的本机路径与工具署名。
 3. 同步删除远端旧分支：`refs/pull/*` 是只读引用，强推删不掉，需要删除仓库重建或联系 GitHub Support 清理 PR 缓存。
 4. 历史改写会改变所有 SHA。**最后**再重跑 `npm --prefix control-web run build` 与 `scripts/build_release.py`，并同步 `deployment.json` 的 `base_commit`，然后推送。
+
+## 跨平台发布摘要
+
+源码分发版必须能在任意操作系统的干净克隆上通过 `--preflight`。为此：
+
+- `.gitattributes` 把文本文件锁定为 LF（Windows 启动脚本锁定 CRLF），消除 `core.autocrlf` 造成的字节差异；
+- `release_payload()` 对文本再做一次 CRLF→LF 规范化哈希作为第二重保险；
+- `control-web/dist/` 只校验入口存在，**不计入 `build_digest`**——vite 产物不保证跨平台比特级一致；
+- `instance_binding` 只由 `deployment.json` 静态字段与 `pyproject.toml` 内容决定，不含本机路径。
+
+`integration_manifest.json` 的 `integration_head` 记录的是**生成清单时的基线父提交**（无法自引用），`verify_release()` 不校验它；`base_commit` 参与实例绑定，必须是重写后的真实根提交。CI 在 ubuntu-latest 上同时验证「克隆构建后不重建清单直接预检」与「重建清单后预检」。
 
 ## MediaCrawler
 

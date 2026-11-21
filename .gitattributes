@@ -1,0 +1,27 @@
+# Every checkout gets identical bytes for text files. Without this, a
+# source-distribution repo whose release identity hashes raw file bytes
+# produces a different build_digest on Windows (CRLF) than on Linux (LF).
+* text=auto eol=lf
+
+# cmd.exe / PowerShell launchers need CRLF. Fixing the EOL here (rather than
+# relying on core.autocrlf) keeps their bytes deterministic on every OS too;
+# release hashing normalizes CRLF -> LF as a second line of defence.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.vbs text eol=crlf
+
+# Never let text=auto guess wrong on binary assets.
+*.ico binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary
+*.pdf binary
+*.sqlite3 binary
+*.db binary
