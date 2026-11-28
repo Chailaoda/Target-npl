@@ -1,0 +1,46 @@
+name: 开发任务
+description: 新功能、重构或改进。智能体按此 Issue 开发，审查者按验收标准审查。
+title: "[任务] "
+labels: ["task"]
+body:
+  - type: textarea
+    id: background
+    attributes:
+      label: 背景
+      description: 为什么要做这件事；要解决什么问题。
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 实施范围
+      description: 要做的具体内容，预计会修改的文件或模块。
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 每条都应能被测试或人工检查验证，用复选框列出。
+      placeholder: |
+        - [ ] ...
+        - [ ] AGENTS.md 第 7 节自检全部通过
+    validations:
+      required: true
+  - type: textarea
+    id: forbidden
+    attributes:
+      label: 禁止修改
+      description: 本任务不得触碰的文件、接口或行为。
+      placeholder: 例如：不改数据库 schema；不新增依赖
+  - type: textarea
+    id: depends
+    attributes:
+      label: 依赖
+      description: 依赖的其他 Issue/PR，或与哪些任务不能并行。
+      placeholder: 无
+  - type: dropdown
+    id: assignee_agent
+    attributes:
+      label: 指派智能体
+      options: ["待定", "Claude Code", "Codex", "Antigravity"]

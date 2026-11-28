@@ -15,6 +15,10 @@ jobs:
           python-version: "3.12"
       - name: Block private paths and personal terms
         run: python -X utf8 scripts/check_repo_hygiene.py
+      - name: Static check (ruff)
+        run: |
+          python -m pip install --quiet "ruff>=0.8,<1"
+          ruff check content_screening scripts tests
 
   tests:
     runs-on: ubuntu-latest
@@ -30,11 +34,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: Collector DOM tests
+        run: node --test tests/test_douyin_dom.cjs
       - name: Frontend unit tests
         working-directory: control-web
         run: |
           npm ci --no-audit --no-fund
           npm test
+          npm run lint
           npm run build
       # This job IS the cross-platform check: ubuntu-latest checks out with LF
       # (see .gitattributes) and vite produces different bundle bytes than the
