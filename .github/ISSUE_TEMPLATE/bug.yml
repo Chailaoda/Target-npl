@@ -1,0 +1,38 @@
+name: 缺陷报告
+description: 已有功能的错误或回归。
+title: "[缺陷] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: symptom
+    attributes:
+      label: 现象
+      description: 实际发生了什么（错误码、截图、日志摘要；不要贴密钥、账号或真实采集内容）。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      placeholder: |
+        - [ ] 新增能复现该缺陷的测试，修复后通过
+        - [ ] AGENTS.md 第 7 节自检全部通过
+    validations:
+      required: true
+  - type: textarea
+    id: forbidden
+    attributes:
+      label: 禁止修改
+      placeholder: 无

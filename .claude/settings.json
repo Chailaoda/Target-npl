@@ -1,0 +1,33 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -X utf8 scripts/check_repo_hygiene.py:*)",
+      "Bash(python -X utf8 scripts/init_local.py:*)",
+      "Bash(python -X utf8 -m unittest:*)",
+      "Bash(python -X utf8 -m content_screening.control_server --preflight:*)",
+      "Bash(node --test:*)",
+      "Bash(npm --prefix control-web test:*)",
+      "Bash(npm --prefix control-web run lint:*)",
+      "Bash(npm --prefix control-web run build:*)",
+      "Bash(uvx ruff@0.16.9 check:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git fetch:*)",
+      "Bash(git worktree list:*)"
+    ],
+    "deny": [
+      "Bash(git push*main*)",
+      "Bash(git push*--force*)",
+      "Bash(git push*-f *)",
+      "Bash(git push*+*)",
+      "Read(./.hygiene-private.json)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./profiles/**)",
+      "Read(./.private-archive/**)",
+      "Read(./.workbuddy/**)",
+      "Read(./data/**)"
+    ]
+  }
+}
