@@ -141,7 +141,7 @@ python -X utf8 -m content_screening.control_server --preflight
 
 `npm run lint` 使用已声明的 eslint 与 typescript-eslint（`control-web/eslint.config.js`），在干净克隆上装完依赖即可运行，不再出现“命令不存在”。后端用例不依赖 `vendor/MediaCrawler-controlled`：需要验证“切换到 vendor 目录后路径仍锚定项目”的用例改用临时目录，受控 fork 缺失时也能跑完整套。
 
-`uvx ruff` 使用 `pyproject.toml` 中声明的语法/未定义名称门禁（E9、F63、F7、F82）。它不是运行时依赖，但合并前必须执行；本次复核发现的 `NameError` 正属于 F82 的拦截范围。
+`uvx ruff@0.16.9`（版本与 AGENTS.md 第 7 节、CI 一致）使用 `pyproject.toml` 中声明的语法/未定义名称门禁（E9、F63、F7、F82）。它不是运行时依赖，但合并前必须执行；本次复核发现的 `NameError` 正属于 F82 的拦截范围。
 
 `tests/vendor_platform_offline.py` 是需要独立 MediaCrawler 环境的可选适配检查，不在默认 unittest 发现范围内。离线测试不证明各平台在线采集或模型服务可用。
 
