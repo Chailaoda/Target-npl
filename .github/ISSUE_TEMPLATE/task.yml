@@ -1,7 +1,7 @@
 name: 开发任务
 description: 新功能、重构或改进。智能体按此 Issue 开发，审查者按验收标准审查。
 title: "[任务] "
-labels: ["task"]
+labels: ["enhancement"]
 body:
   - type: textarea
     id: background

@@ -10,7 +10,7 @@ Closes #
 
 ## 自检结果（AGENTS.md 第 7 节）
 
-<!-- 贴实际运行结果；未运行的写“未运行 + 原因”，不得勾选未运行的项 -->
+<!-- 贴实际运行结果；规则见 AGENTS.md 第 7 节：本地确实无法运行的写“未运行 + 原因”且须由 CI 兜底，不得勾选未运行的项 -->
 
 - [ ] 卫生门禁 `check_repo_hygiene.py`
 - [ ] 后端测试 `unittest discover -s tests`

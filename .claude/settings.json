@@ -9,7 +9,7 @@
       "Bash(npm --prefix control-web test:*)",
       "Bash(npm --prefix control-web run lint:*)",
       "Bash(npm --prefix control-web run build:*)",
-      "Bash(uvx ruff check:*)",
+      "Bash(uvx ruff@0.16.9 check:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",
@@ -17,13 +17,17 @@
       "Bash(git worktree list:*)"
     ],
     "deny": [
-      "Bash(git push origin main:*)",
-      "Bash(git push --force:*)",
-      "Bash(git push -f:*)",
+      "Bash(git push*main*)",
+      "Bash(git push*--force*)",
+      "Bash(git push*-f *)",
+      "Bash(git push*+*)",
       "Read(./.hygiene-private.json)",
       "Read(./.env)",
       "Read(./.env.*)",
-      "Read(./profiles/**)"
+      "Read(./profiles/**)",
+      "Read(./.private-archive/**)",
+      "Read(./.workbuddy/**)",
+      "Read(./data/**)"
     ]
   }
 }

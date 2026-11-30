@@ -80,7 +80,7 @@
 - 不做 Issue 没要求的“顺手优化”和过度设计；发现的其他问题记成新 Issue。
 - 重大架构决策写入 `docs/architecture/`（ADR 格式：背景 / 决定 / 理由 / 后果）。
 
-## 7. 本地自检（提交 PR 前必须全部通过）
+## 7. 本地自检（提交 PR 前完成；本文件是自检命令的唯一权威清单）
 
 ```bash
 python -X utf8 scripts/init_local.py
@@ -91,13 +91,15 @@ npm --prefix control-web ci
 npm --prefix control-web test
 npm --prefix control-web run lint
 npm --prefix control-web run build
-uvx ruff check content_screening scripts tests
+uvx ruff@0.16.9 check content_screening scripts tests
 python -X utf8 -m content_screening.control_server --preflight
 ```
 
 - **发布清单规则**：只要改动了发布载荷（`content_screening/`、`scripts/`、`schemas/`、`third_party/`、`THIRD_PARTY_NOTICES.md` 及根目录启动脚本），提交前必须执行 `python -X utf8 scripts/build_release.py` 重建 `integration_manifest.json` 并一起提交，否则 `--preflight` 会失败。只改文档、测试、`.github/` 不需要重建。
 - 修 bug 先写能复现的测试，再修复。
-- 在 PR 描述中贴出**实际运行**的命令与结果摘要；没有运行的项要写“未运行”及原因，不得声称通过。
+- 在 PR 描述中贴出**实际运行**的命令与结果摘要，不得声称通过未运行的项。
+- 只有在**本地环境确实无法运行**（如云端容器装不了依赖）时，某项可以写“未运行 + 原因”，且必须有 CI 中对应的 job 兜底并通过；CI 不覆盖的项不得以“未运行”提交。
+- 与本 PR 无关的项（如未改发布载荷时的清单重建）写“不涉及”。
 - 用 `git diff origin/main --stat` 确认变更范围与 Issue 一致，没有夹带无关文件。
 
 ## 8. Pull Request 规范
@@ -132,7 +134,7 @@ python -X utf8 -m content_screening.control_server --preflight
 审查结论：通过 / 需修改 / 阻断（审查者：<智能体名称>）
 ```
 
-> 说明：本仓库所有智能体共用同一个 GitHub 账号，GitHub 不允许 PR 作者批准自己的 PR，因此审查一律以**评论**形式提交（不使用 Approve / Request changes），合并门槛由“CI 全绿 + 审查结论为通过 + 负责人授权”共同构成。
+> 说明：本仓库所有智能体共用同一个 GitHub 账号，GitHub 不允许 PR 作者批准自己的 PR，因此审查一律以**评论**形式提交（不使用 Approve / Request changes），合并门槛为“CI 全绿 + 独立审查结论为通过”；属于第 10.2 节关键事项的，另需负责人拍板（见第 10 节）。
 
 开发者处理审查意见：逐条回复“已修复（提交 SHA）/ 不同意（理由）”，修复后在 PR 评论 `请复审`。审查者复审只看新增变更与未关闭的意见。
 
@@ -140,9 +142,11 @@ python -X utf8 -m content_screening.control_server --preflight
 
 PR 转为 Ready 且 CI 全绿后，调度员自动安排至少一个**与开发者不同会话**的审查者，按可用性依次选用：
 
-1. Codex 云端审查：在 PR 评论 `@codex review`；
-2. 独立审查会话：调度员新开一个不共享上下文的智能体会话，只给它 PR 编号与本文件，由它在 PR 发表审查结论；
-3. 负责人电脑上的 Codex / Antigravity（电脑已连接时）。
+1. 独立审查会话：调度员新开一个不共享上下文的智能体会话，只给它 PR 编号与本文件，由它在 PR 发表固定首行格式的审查结论；
+2. 负责人电脑上的 Codex / Antigravity（电脑已连接时），同样按固定首行格式发表结论；
+3. Codex 云端审查（补充）：仓库开启 Codex 自动审查后由它自动触发，未开启时调度员可评论 `@codex review`，两者不重复使用。
+
+**结论的认定**：只有按固定首行格式给出的结论计入第 10.1 节的“审查结论”。Codex 云端审查不输出固定格式，只作补充：它提出的 P0/P1 级问题（红色标记）必须处理或说明，其余意见按 P2 对待；它不能单独构成“通过”。
 
 审查者之间结论冲突、或开发者与审查者对 P0/P1 意见有分歧且两轮内无法收敛时，交负责人裁决。
 
@@ -157,7 +161,7 @@ PR 转为 Ready 且 CI 全绿后，调度员自动安排至少一个**与开发�
 
 ### 10.2 关键事项（必须负责人拍板后才能合并）
 
-- 需求方向、优先级变化，或改变用户可见的既有功能行为；
+- 需求方向、优先级变化，或**有意**改变用户可见的既有交互、输出格式（修复缺陷、恢复 Issue 中写明的预期行为不算）；
 - 新增或升级运行时依赖、前端依赖、外部服务；
 - 修改数据库 schema、数据迁移、删除数据；
 - 涉及真实在线采集、登录、付费模型调用、凭据处理；

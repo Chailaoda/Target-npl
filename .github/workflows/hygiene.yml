@@ -17,7 +17,7 @@ jobs:
         run: python -X utf8 scripts/check_repo_hygiene.py
       - name: Static check (ruff)
         run: |
-          python -m pip install --quiet "ruff>=0.8,<1"
+          python -m pip install --quiet "ruff==0.16.9"
           ruff check content_screening scripts tests
 
   tests:

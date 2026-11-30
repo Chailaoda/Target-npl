@@ -120,18 +120,7 @@ MCP 服务入口为 `scripts/task_mcp.py`；客户端示例位于 `examples/mcp-
 
 ## 离线验证
 
-先运行 `scripts/init_local.py`，再执行：
-
-```powershell
-.\.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests
-node --test tests/test_douyin_dom.cjs
-npm --prefix control-web test
-npm --prefix control-web run lint
-npm --prefix control-web run build
-.\.venv\Scripts\python.exe -X utf8 -m content_screening.control_server --preflight
-python -X utf8 scripts/check_repo_hygiene.py
-uvx ruff check content_screening scripts tests
-```
+完整的离线验证命令清单（与提交前自检相同）见 [AGENTS.md](AGENTS.md) 第 7 节。Windows 上把 `python` 换成 `.\.venv\Scripts\python.exe` 即可。
 
 ### 干净克隆的发布预检（跨平台）
 
