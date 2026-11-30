@@ -27,7 +27,14 @@
       "Read(./profiles/**)",
       "Read(./.private-archive/**)",
       "Read(./.workbuddy/**)",
-      "Read(./data/**)"
+      "Read(./data/**)",
+      "Read(./.env*)",
+      "Read(./config/**)",
+      "Read(./output/**)",
+      "Read(./cache/**)",
+      "Read(./tmp/**)",
+      "Read(./**/*.pem)",
+      "Read(./**/*.key)"
     ]
   }
 }
