@@ -28,7 +28,7 @@ body:
       label: 验收标准
       placeholder: |
         - [ ] 新增能复现该缺陷的测试，修复后通过
-        - [ ] AGENTS.md 第 7 节自检全部通过
+        - [ ] 满足 AGENTS.md 第 7 节自检要求
     validations:
       required: true
   - type: textarea
