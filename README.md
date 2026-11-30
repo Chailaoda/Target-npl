@@ -135,7 +135,7 @@ python -X utf8 -m content_screening.control_server --preflight
 
 原因：`.gitattributes` 把文本文件锁定为 LF（Windows 启动脚本锁 CRLF），`release_payload()` 对文本再做一次 CRLF→LF 规范化哈希，且**只校验前端构建入口存在、不把 vite 产物字节计入 `build_digest`**（vite 产物不保证跨操作系统比特级一致）。因此 Windows 开发机与 Linux/macOS 克隆算出的源码摘要相同，`instance_binding` 也不含本机路径。
 
-只有当**改动了发布载荷内的源码**时，才需要在提交前重跑 `python -X utf8 scripts/build_release.py` 重建 `integration_manifest.json`；漏掉构建时预检返回 `FRONTEND_BUILD_MISSING` 并直接列出命令。CI（`.github/workflows/hygiene.yml`，ubuntu-latest）覆盖「不重建清单直接预检」与「重建清单后预检」两条路径。
+发布载荷以 `content_screening/runtime_context.py` 中的定义为准（`scripts/` 只含白名单脚本，不是整个目录），`pyproject.toml` 也参与实例绑定。只有改动了发布载荷源码或 `pyproject.toml` 时，才需要在提交前重跑 `python -X utf8 scripts/build_release.py` 重建 `integration_manifest.json`（完整规则见 [AGENTS.md](AGENTS.md) 第 7 节）；漏掉构建时预检返回 `FRONTEND_BUILD_MISSING` 并直接列出命令。CI（`.github/workflows/hygiene.yml`，ubuntu-latest）覆盖「不重建清单直接预检」与「重建清单后预检」两条路径。
 
 `integration_manifest.json` 中的 `integration_head` 是**生成清单时的基线父提交**（自引用限制使它无法写入自身提交 SHA），`verify_release()` 不校验该字段；`base_commit` 则是重写历史后的根提交，参与实例绑定校验。
 

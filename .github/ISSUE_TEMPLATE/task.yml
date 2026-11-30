@@ -24,7 +24,7 @@ body:
       description: 每条都应能被测试或人工检查验证，用复选框列出。
       placeholder: |
         - [ ] ...
-        - [ ] AGENTS.md 第 7 节自检全部通过
+        - [ ] 满足 AGENTS.md 第 7 节自检要求
     validations:
       required: true
   - type: textarea

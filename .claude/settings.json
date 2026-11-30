@@ -23,13 +23,22 @@
       "Bash(git push*-f *)",
       "Bash(git push*-f)",
       "Bash(git push*+*)",
-      "Read(./.hygiene-private.json)",
-      "Read(./.env)",
-      "Read(./.env.*)",
-      "Read(./profiles/**)",
-      "Read(./.private-archive/**)",
-      "Read(./.workbuddy/**)",
-      "Read(./data/**)"
+      "Read(/.hygiene-private.json)",
+      "Read(/profiles/**)",
+      "Read(/.private-archive/**)",
+      "Read(/.workbuddy/**)",
+      "Read(/data/**)",
+      "Read(/.env*)",
+      "Read(/**/.env*)",
+      "Read(/config/**)",
+      "Read(/output/**)",
+      "Read(/cache/**)",
+      "Read(/tmp/**)",
+      "Read(/**/*.pem)",
+      "Read(/**/*.key)",
+      "Read(/**/*.p12)",
+      "Read(/**/*.pfx)",
+      "Read(/**/*.ppk)"
     ]
   }
 }
