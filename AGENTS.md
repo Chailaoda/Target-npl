@@ -63,7 +63,7 @@
 
 1. 严禁提交私有路径和敏感文件（详见 `docs/DISTRIBUTION.md`）：`.workbuddy/`、`.private-archive/`、`config/`、`profiles/`、`data/`、`output/`、`cache/`、`tmp/`、`vendor/`、`.venv/`、`control-web/node_modules/`、`control-web/dist/`、`.hygiene-private.json`、`.env*`（`.env.example` 除外）、密钥/证书、Cookie、数据库、日志、`project_dump*`、`review_package*`。
 2. 不在源码、配置、测试、文档里写入真实账号、个人筛选方向、真实采集内容或本机绝对路径（含盘符路径与用户主目录路径）；确属说明性文字须按 `scripts/check_repo_hygiene.py` 规则加 `hygiene: allow` 标记。测试数据只用中性虚构样例（如“示例活动”）。
-3. 不读取、输出或提交 `.hygiene-private.json` 的内容与任何本机密钥；模型密钥由 Windows Credential Manager 管理（代码通过 `content_screening/credentials.py` 读取），离线测试不依赖模型或 GitHub 密钥。
+3. 不读取、打印、转存或提交任何密钥与 `.hygiene-private.json` 的内容；模型密钥由 Windows Credential Manager 管理（代码通过 `content_screening/credentials.py` 读取），离线测试不依赖模型或 GitHub 密钥。
 4. 不执行真实在线采集、登录、模型付费调用，除非 Issue 明确要求且负责人已确认。
 5. 不改写已推送的公共历史；不对他人的分支强推。
 6. 不跳过、删除、注释掉测试来让 CI 变绿；不关闭卫生门禁。
@@ -79,7 +79,7 @@
 - 后端 `content_screening/` 为 **Python 3.12+ 纯标准库**实现（`pyproject.toml` 的 `dependencies = []`），不引入第三方运行时依赖。新增任何运行时依赖、前端依赖或外部服务，都必须先在 Issue 中获得负责人同意。
 - 遵守现有分层：
   - `content_screening/interests/scoring.py`：纯评分函数，不读写数据库。
-  - `content_screening/interests/repository.py`：集中维护兴趣相关 SQL。
+  - SQL 只放在 repository 层；兴趣相关 SQL 集中在 `content_screening/interests/repository.py`。
   - `content_screening/interests/service.py`、`conflicts.py`、`profiles.py`：用例编排、冲突裁决与账号读模型。
   - `content_screening/http_api/`：声明式路由表（`router.py`）、领域处理器与常驻预览子进程。
   - `content_screening/control_server.py`：回环 HTTP 外壳（`127.0.0.1:8766`、`Host`/`Origin` 校验、CSRF `X-Control-Token`、请求体积限制与日志脱敏）。
@@ -118,7 +118,7 @@ uvx ruff@0.16.9 check content_screening scripts tests
 python -X utf8 -m content_screening.control_server --preflight
 ```
 
-- **发布清单规则**：发布载荷以 `content_screening/runtime_context.py` 中的定义为准（`content_screening/`、`schemas/`、`third_party/`、白名单 `scripts/` 与根目录启动脚本；其中 `scripts/` 只包含白名单脚本，不是整个目录）。此外，`pyproject.toml` 参与实例绑定。只要改动了发布载荷源码或 `pyproject.toml`，提交前必须执行 `python -X utf8 scripts/build_release.py` 重建 `integration_manifest.json` 并一起提交，再运行 `--preflight` 复核。只改 `tests/`、`docs/`、`control-web/` 源码、`.github/` 或根说明文档时无需重建清单，但 `--preflight` 仍要求先构建出 `control-web/dist/index.html`。
+- **发布清单规则**：发布载荷以 `content_screening/runtime_context.py` 中 `_iter_release_files` 的定义为准，包括：`content_screening/`、`schemas/`、`third_party/`、白名单 `scripts/`（不是整个 `scripts/` 目录）、`THIRD_PARTY_NOTICES.md`，以及根目录启动脚本（`launch.vbs`、`启动工作台.bat`、`打开规则控制端.cmd`、`配置方舟密钥.cmd`、`运行筛选任务.cmd`）。此外，`pyproject.toml` 参与实例绑定。只要改动了发布载荷文件或 `pyproject.toml`，提交前必须执行 `python -X utf8 scripts/build_release.py` 重建 `integration_manifest.json` 并一起提交，再运行 `--preflight` 复核。只要改动不涉及发布载荷文件和 `pyproject.toml`，就无需重建清单（注意：`THIRD_PARTY_NOTICES.md` 虽是根目录文档，但属于发布载荷，改了必须重建），不过运行 `--preflight` 仍要求先构建出 `control-web/dist/index.html`。
 - 修 bug 先写能复现的测试，再修复。
 - 在 PR 描述中贴出**实际运行**的命令与结果摘要，不得声称通过未运行的项。
 - 只有在**本地环境确实无法运行**（如云端容器装不了依赖）时，某项可以写“未运行 + 原因”，且必须有 CI 中对应的 job 兜底并通过；CI 不覆盖的项不得以“未运行”提交。
@@ -166,10 +166,13 @@ python -X utf8 -m content_screening.control_server --preflight
 PR 转为 Ready 且 CI 全绿后，调度员自动安排至少一个**与开发者不同会话**的独立审查者，按第 9 节固定首行格式发表审查结论，按可用性依次选用：
 
 1. 独立审查会话：调度员新开一个不共享上下文的智能体会话，只给它 PR 编号与本文件，由它在 PR 发表固定首行格式的审查结论；
-2. 负责人电脑上的 Codex / Antigravity（电脑已连接时），同样按固定首行格式发表结论；
-3. Codex 云端审查（补充）：仓库开启 Codex 自动审查后由它自动触发，未开启时调度员可评论 `@codex review`，两者不重复使用。
+2. 负责人电脑上的 Codex / Antigravity（电脑已连接时），同样按固定首行格式发表结论。
 
-**结论的认定**：只有按固定首行格式、且针对当前 HEAD 给出的结论计入第 10.1 节的共同门槛。Codex 云端审查不输出固定格式，只作补充：它提出的 P0/P1 级问题（红色标记）必须处理或说明，其余意见按 P2 对待；它不能单独构成“通过”。
+如果以上两个独立审查入口都不可用，PR 保持待审，不以云端审查代替。
+
+**Codex 云端审查（仅作补充）**：仓库开启 Codex 自动审查后由它自动触发，不再手动评论 `@codex review`（未开启自动审查时可评论 `@codex review`，两者不重复使用）。它不输出固定首行格式，仅作补充，不能单独构成“通过”。
+
+**结论的认定**：只有按固定首行格式、且针对当前 HEAD 给出的结论计入第 10.1 节的共同门槛。对于 Codex 云端审查提出的意见，按第 9 节问题分级标准判定：属于 P0/P1 级的问题与其他审查者的 P0/P1 同等对待，只能按第 10.1 节关闭（修复并经复审确认，或经负责人裁决关闭），开发者单方面回复理由不算关闭；其余意见按 P2 对待。
 
 审查者之间结论冲突、或开发者与审查者对 P0/P1 意见有分歧且两轮内无法收敛时，交负责人裁决（见第 10 节）。
 
@@ -180,13 +183,13 @@ PR 转为 Ready 且 CI 全绿后，调度员自动安排至少一个**与开发�
 ### 10.1 共同门槛（所有 PR 必须同时满足）
 
 - 当前 HEAD 上 CI 全绿（`scan`、`tests`），且无合并冲突；
-- 当前 HEAD 上至少有一个独立审查者按第 9 节固定首行给出“通过”结论，且没有任何审查者针对当前 HEAD 的最新结论为“需修改”或“阻断”；
+- 当前 HEAD 上至少有一个独立审查者按第 9 节固定首行给出“通过”结论，且没有任何审查者针对当前 HEAD 的最新结论为“需修改”或“阻断”（已被负责人裁决覆盖的否决除外，见下文“分歧裁决”）；
 - 所有 P0/P1 意见已修复并经复审确认（或经负责人裁决关闭），所有对话已解决。
 
 **合并权限划分**：
 - **普通 PR**（不涉及第 10.2 节任何关键事项）：满足共同门槛后，由调度员直接 Squash 合并，事后向负责人汇报（负责人通过本文件给予的常设授权）。
 - **第 10.2 节关键事项 PR**：满足共同门槛后，调度员向负责人请求拍板；负责人针对**当前 HEAD SHA** 明确同意后，由调度员合并。负责人拍板不能代替 CI 和独立审查；若拍板后分支有新提交导致 HEAD 变化，需重新满足共同门槛并重新请求负责人拍板。
-- **分歧裁决**：审查者之间结论冲突、或开发者与审查者对 P0/P1 意见分歧无法收敛时，交负责人裁决；负责人裁决的结论写入 PR 评论，作为关闭对应意见的依据。
+- **分歧裁决**：审查者之间结论冲突、或开发者与审查者对 P0/P1 意见分歧无法收敛时，交负责人裁决；裁决结论写入 PR 评论。负责人裁决只关闭裁决中点名的意见；被裁决的审查者需在同一 HEAD 上更新结论（或由调度员在 PR 评论中引用该裁决、注明该否决已被负责人裁决覆盖），之后重新核对共同门槛。若该 PR 涉及第 10.2 节关键事项，合并拍板仍须针对当前 HEAD 单独取得。
 
 ### 10.2 关键事项（必须负责人拍板后才能合并）
 
