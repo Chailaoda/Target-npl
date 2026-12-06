@@ -74,7 +74,7 @@ class CollectionResilienceTests(unittest.TestCase):
                 {"comments_per_post": 5}, set(), lambda: None))
         self.assertEqual(state["warnings"], [])
 
-    def _collect_selected_with_child(self, child_status, returncode):
+    def _collect_selected_with_child(self, child_status, returncode, child_errors=None, corrupt=False):
         with tempfile.TemporaryDirectory(dir=ROOT / "tmp/tests", ignore_cleanup_errors=True) as temp:
             root = Path(temp)
             (root / "data/collections").mkdir(parents=True)
@@ -90,16 +90,21 @@ class CollectionResilienceTests(unittest.TestCase):
                 child_dir = root / "data/collections" / "20261111T000000000000Z"
                 child_dir.mkdir(parents=True, exist_ok=True)
                 raw = child_dir / "raw.jsonl"
-                raw.write_text("\n".join(json.dumps({
+                lines = [json.dumps({
                     "object_type": "post", "keyword": "徒步",
                     "data": {"aweme_id": str(i), "desc": "公开原文", "author_id": f"u{i}"}
-                }, ensure_ascii=False) for i in range(2)) + "\n", encoding="utf-8")
+                }, ensure_ascii=False) for i in range(2)]
+                if corrupt:
+                    lines.append('{"object_type":"post","data":{"broken":')
+                raw.write_text("\n".join(lines) + "\n", encoding="utf-8")
                 state = {
                     "status": child_status, "records": 2, "posts": 1, "comments": 1, "requests": 5,
                     "raw_file": str(raw), "settings": settings, "identity_mode": "public_source",
                     "warnings": [{"stage": "comment", "post_id": "p1", "code": "COMMENT_DATA_MISSING"}],
                     "warning_count": 1,
                 }
+                if child_errors is not None:
+                    state["errors"] = child_errors
                 atomic_json(child_dir / "checkpoint.json", state)
                 atomic_json(receipt, state)
                 return subprocess.CompletedProcess(command, returncode)
@@ -132,6 +137,86 @@ class CollectionResilienceTests(unittest.TestCase):
         self.assertEqual(result["records"], 0)
         self.assertEqual(result["warnings"], [])
         self.assertTrue(result["errors"])
+
+    def test_time_limit_partial_child_is_merged_and_stays_partial(self):
+        result, raw_info = self._collect_selected_with_child(
+            "partial", 2, child_errors=[{"stage": "collection", "code": "TIME_LIMIT"}])
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["records"], 2)
+        self.assertEqual(result["posts"], 1)
+        self.assertEqual(result["comments"], 1)
+        self.assertEqual(result["incomplete_platforms"], ["douyin"])
+        self.assertEqual(result["platform_statuses"][0]["status"], "partial")
+        self.assertEqual(result["platform_statuses"][0]["records"], 2)
+        self.assertEqual(result["warning_count"], 1)
+        self.assertEqual(raw_info["raw_lines"], 2)
+        self.assertTrue(result["errors"])
+
+    def test_request_limit_partial_child_is_merged_and_stays_partial(self):
+        result, raw_info = self._collect_selected_with_child(
+            "partial", 2, child_errors=[{"stage": "collection", "code": "REQUEST_LIMIT"}])
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["records"], 2)
+        self.assertEqual(result["incomplete_platforms"], ["douyin"])
+        self.assertEqual(raw_info["raw_lines"], 2)
+
+    def test_partial_child_with_non_limit_error_or_wrong_exit_is_not_merged(self):
+        result_err, info_err = self._collect_selected_with_child(
+            "partial", 2, child_errors=[{"stage": "collection", "code": "HTTP_403"}])
+        self.assertEqual(result_err["status"], "failed")
+        self.assertEqual(result_err["records"], 0)
+        self.assertEqual(info_err["raw_lines"], 0)
+
+        result_exit, info_exit = self._collect_selected_with_child(
+            "partial", 1, child_errors=[{"stage": "collection", "code": "TIME_LIMIT"}])
+        self.assertEqual(result_exit["status"], "failed")
+        self.assertEqual(result_exit["records"], 0)
+        self.assertEqual(info_exit["raw_lines"], 0)
+
+    def test_corrupt_partial_child_jsonl_is_not_merged(self):
+        result, raw_info = self._collect_selected_with_child(
+            "partial", 2, child_errors=[{"stage": "collection", "code": "TIME_LIMIT"}], corrupt=True)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["records"], 0)
+        self.assertEqual(raw_info["raw_lines"], 0)
+        self.assertTrue(any(e.get("code") == "JSONDecodeError" for e in result["errors"]))
+
+    def test_datasets_includes_non_empty_partial_aggregate_and_excludes_children(self):
+        import hashlib
+        from content_screening.task_service import TaskService
+
+        with tempfile.TemporaryDirectory(dir=ROOT / "tmp/tests", ignore_cleanup_errors=True) as temp:
+            root = Path(temp)
+            for folder in ("profiles", "config", "data/collections"):
+                (root / folder).mkdir(parents=True, exist_ok=True)
+            for relative in ("profiles/default.json", "config/collection.json"):
+                (root / relative).write_bytes((ROOT / relative).read_bytes())
+
+            def make_batch(dataset_id, status, records, parent_id=None):
+                batch = root / "data/collections" / dataset_id
+                batch.mkdir(parents=True)
+                raw = batch / "raw.jsonl"
+                raw.write_text('{"platform":"douyin","object_type":"post","data":{"aweme_id":"1","desc":"示例"}}\n' * records, encoding="utf-8")
+                state = {
+                    "status": status, "records": records, "created_at_utc": "2026-12-06T00:00:00+00:00",
+                    "settings": {"platforms": ["douyin"]},
+                    "raw_sha256": hashlib.sha256(raw.read_bytes()).hexdigest(),
+                }
+                if parent_id:
+                    state["parent_dataset_id"] = parent_id
+                atomic_json(batch / "checkpoint.json", state)
+                return raw
+
+            raw_partial = make_batch("20261206T000000000003Z", "partial", 2)
+            make_batch("20261206T000000000002Z", "partial", 0)
+            make_batch("20261206T000000000001Z", "partial", 2, parent_id="20261206T000000000003Z")
+            make_batch("20261206T000000000000Z", "completed", 1)
+
+            service = TaskService(RuleStore(root))
+            listed = service.datasets()
+            self.assertEqual([d["dataset_id"] for d in listed], ["20261206T000000000003Z", "20261206T000000000000Z"])
+            self.assertEqual([d["status"] for d in listed], ["partial", "completed"])
+            self.assertEqual(service.dataset("20261206T000000000003Z"), raw_partial)
 
     def test_task_worker_continues_to_analysis_with_collection_warnings(self):
         with tempfile.TemporaryDirectory(dir=ROOT / "tmp/tests", ignore_cleanup_errors=True) as temp:

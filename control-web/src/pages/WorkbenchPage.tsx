@@ -105,7 +105,7 @@ export default function WorkbenchPage({ api, config, sandbox, busy, notices, log
           <div className="divider" />
           <button type="button" className="disclosure" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen(!advancedOpen)}>
             高级额度与分析方式
-            <small>作品 {draft.collection.max_posts} · 单帖评论 {draft.collection.comments_per_post} · 请求 {draft.collection.max_requests} · 模型 {task.execution.max_api_calls} 次</small>
+            <small>作品 {draft.collection.max_posts} · 单帖评论 {draft.collection.comments_per_post} · 请求 {draft.collection.max_requests} · 超时 {draft.collection.timeout_seconds}s · 模型 {task.execution.max_api_calls} 次</small>
             <ChevronDown size={15} />
           </button>
           {advancedOpen && (
@@ -114,7 +114,9 @@ export default function WorkbenchPage({ api, config, sandbox, busy, notices, log
                 ['作品总上限', 'max_posts', 1, 500],
                 ['单帖评论上限', 'comments_per_post', 0, 100],
                 ['每词页数', 'pages_per_keyword', 1, 20],
-                ['请求上限', 'max_requests', 1, 500]
+                ['请求上限', 'max_requests', 1, 500],
+                ['采集超时（秒）', 'timeout_seconds', 20, 1800],
+                ['请求间隔（秒）', 'request_interval_seconds', 1, 30]
               ] as const).map(([label, key, min, max]) => (
                 <label key={key} className="field">
                   <span className="field-label">{label}</span>
