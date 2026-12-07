@@ -49,6 +49,7 @@ class InterestEngineTests(unittest.TestCase):
         return run(source, ROOT / "profiles/default.json", self.db_path, self.root / "out", mode="rules")
 
     def test_six_accounts_and_three_unrelated_topics(self):
+        duplicate_d1 = public_row("d1", "D", "我喜欢胶片摄影，持续分享拍摄经验。", days_ago(102))
         rows = [
             public_row("a1", "A", "我喜欢胶片摄影，使用胶片相机拍摄并记录显影参数和实践经验。", days_ago(41)),
             public_row("a4", "A", "我喜欢胶片摄影，这是近期的拍摄实践与显影记录。", days_ago(1)),
@@ -57,8 +58,8 @@ class InterestEngineTests(unittest.TestCase):
             public_row("b1", "B", "路过看到胶片摄影展览。", days_ago(102)),
             public_row("c1", "C", "我批评胶片摄影的炒作，反对这种浪费。", days_ago(41)),
             public_row("c2", "C", "胶片摄影的价格让我反感，不推荐跟风。", days_ago(9)),
-            public_row("d1", "D", "我喜欢胶片摄影，持续分享拍摄经验。", days_ago(102)),
-            public_row("d1", "D", "我喜欢胶片摄影，持续分享拍摄经验。", days_ago(102)),
+            duplicate_d1,
+            duplicate_d1,
             public_row("e1", "", "我喜欢胶片摄影，但只有昵称没有稳定 ID。"),
             public_row("f1", "F", "胶片摄影的旧拍摄记录，我的实践经验。", days_ago(102)),
             public_row("f2", "F", "我喜欢胶片摄影，最近的显影实践。", days_ago(2)),
