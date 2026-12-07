@@ -16,6 +16,22 @@ from .vendor_env import resolve_vendor_env,VendorEnvironmentError
 # than letting another platform's mode stand in for the whole batch.
 TRUSTED_IDENTITY_MODES=frozenset({'public_source','upstream_anonymized'})
 
+# Only ordered budget/time-cap truncations may merge already-persisted child
+# rows into the parent batch (still marked 'partial', never 'completed').
+MERGEABLE_PARTIAL_ERROR_CODES=frozenset({'TIME_LIMIT','REQUEST_LIMIT'})
+
+
+def _is_mergeable_partial(exit_code,receipt_status,data):
+    if exit_code!=2 or receipt_status!='partial':
+        return False
+    records=data.get('records')
+    if not isinstance(records,int) or records<=0:
+        return False
+    errors=data.get('errors')
+    if not isinstance(errors,list) or not errors:
+        return False
+    return all(isinstance(err,dict) and err.get('code') in MERGEABLE_PARTIAL_ERROR_CODES for err in errors)
+
 
 def collection_command(root,python,script,config,receipt,progress):
     """Build one child launch command.
@@ -92,10 +108,12 @@ def collect_selected(settings,folder,root):
             # was merged, so the platform must never be counted as successful.
             conflict=exit_code!=0 and declared_ok
             child_ok=exit_code==0 and declared_ok
+            mergeable_partial=_is_mergeable_partial(exit_code,receipt_status,data)
+            should_merge=child_ok or mergeable_partial
             effective='failed' if conflict else receipt_status
             child_warnings=data.get('warnings') or []
             merged=0
-            if child_ok:
+            if should_merge:
                 # Parse and validate the WHOLE child file in memory before
                 # touching the parent aggregate. A corrupt/truncated line must
                 # not leave earlier rows from this platform committed (which
@@ -126,9 +144,9 @@ def collect_selected(settings,folder,root):
             status['requests']+=data.get('requests',0)
             status['platform_statuses'].append({
                 'platform':platform,'status':effective,
-                'records':data.get('records',0) if child_ok else 0,
+                'records':merged if should_merge else 0,
                 'requests':data.get('requests',0),
-                'warning_count':len(child_warnings) if child_ok else 0,
+                'warning_count':len(child_warnings) if should_merge else 0,
                 'dataset_id':Path(data['raw_file']).parent.name,
                 'exit_code':exit_code,'receipt_status':receipt_status})
             if not child_ok:

@@ -394,6 +394,20 @@ async def collect(settings, job, resume=False):
     return state
 
 
+class _CollectionTimeLimit(Exception):
+    pass
+
+
+async def _run_with_time_limit(coro, timeout_seconds):
+    try:
+        async with asyncio.timeout(timeout_seconds) as timer:
+            return await coro
+    except TimeoutError:
+        if timer.expired():
+            raise _CollectionTimeLimit from None
+        raise
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config")
@@ -454,8 +468,8 @@ def main():
     sys.path.insert(0, str(upstream))
     os.chdir(upstream)
     try:
-        result = asyncio.run(asyncio.wait_for(collect(settings, job, bool(args.resume_job)), settings["timeout_seconds"]))
-    except TimeoutError:
+        result = asyncio.run(_run_with_time_limit(collect(settings, job, bool(args.resume_job)), settings["timeout_seconds"]))
+    except _CollectionTimeLimit:
         result = json.loads((job / "checkpoint.json").read_text(encoding="utf-8"))
         result["status"] = "partial" if result["records"] else "failed"
         result["errors"].append({"stage": "collection", "code": "TIME_LIMIT"})

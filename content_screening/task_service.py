@@ -231,9 +231,12 @@ class TaskService:
             checkpoint=folder/'checkpoint.json'
             if checkpoint.exists() and (folder/'raw.jsonl').exists():
                 state=json.loads(checkpoint.read_text(encoding='utf-8'))
-                if state.get('status')=='completed' and not state.get('parent_dataset_id'):
+                batch_status=state.get('status')
+                records=state.get('records') or 0
+                usable=batch_status=='completed' or (batch_status=='partial' and state.get('aggregate') is True and records>0)
+                if usable and not state.get('parent_dataset_id'):
                     settings=state.get('settings',{})
-                    result.append({'dataset_id':folder.name,'records':state.get('records'),'created_at_utc':state.get('created_at_utc'),'platforms':settings.get('platforms',[settings.get('platform','douyin')])})
+                    result.append({'dataset_id':folder.name,'status':batch_status,'records':state.get('records'),'created_at_utc':state.get('created_at_utc'),'platforms':settings.get('platforms',[settings.get('platform','douyin')])})
         return result
 
     def dataset(self,name):
