@@ -69,3 +69,21 @@ test('non-fatal collection warnings remain visible on a completed batch', () => 
   render(React.createElement(RunMonitor, { run, live }))
   assert.ok(screen.getByText(/本批次有 1 条作品的评论数据异常/))
 })
+
+test('live feed renders safe external link only for https video urls', () => {
+  const run = { run_id: 'ab'.repeat(16), status: 'running', phase: 'collecting' }
+  const live = {
+    run_id: run.run_id, status: 'running', captured: [
+      { id: 'c1', platform: 'douyin', kind: 'comment', text: '有效链接评论', url: 'https://www.douyin.com/video/7525822211882913067' },
+      { id: 'c2', platform: 'douyin', kind: 'comment', text: '非法协议评论', url: 'javascript:alert(1)' },
+    ],
+    captured_total: 2, candidates: [], candidate_total: 0, processed: 0, needs_review: 0,
+    collection: { status: 'running', requests: 2, platforms: ['douyin'] }, report_url: null,
+  }
+  render(React.createElement(RunMonitor, { run, live }))
+  const links = screen.getAllByRole('link', { name: /看原视频/ })
+  assert.equal(links.length, 1)
+  assert.equal(links[0].getAttribute('href'), 'https://www.douyin.com/video/7525822211882913067')
+  assert.equal(links[0].getAttribute('target'), '_blank')
+  assert.equal(links[0].getAttribute('rel'), 'noreferrer noopener')
+})

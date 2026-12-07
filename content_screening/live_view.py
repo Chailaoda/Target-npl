@@ -117,6 +117,7 @@ def _projected_job_items(db_path, db, job):
 
 def _capture_row(row):
     """Convert one stored export row into the bounded public live item."""
+    from .normalization import public_url
     item=row.get('data',row)
     kind=row.get('object_type','post')
     platform=row.get('platform','douyin')
@@ -126,9 +127,16 @@ def _capture_row(row):
     if isinstance(published,(int,float)) or str(published).isdigit():
         from .platform_projection import timestamp
         published=timestamp(published)
+    if platform=='douyin':
+        root=str(item.get('aweme_id') or item.get('root_id') or (cid if kind!='comment' else '') or '')
+        url=public_url(item.get('aweme_url') or item.get('url') or '',platform) or (
+            f'https://www.douyin.com/video/{root}' if root.isdigit() else '')
+    else:
+        raw_url=next((item.get(k) for k in ('url','note_url','video_url','content_url') if item.get(k)),'')
+        url=public_url(raw_url,platform)
     return {'id':f'{platform}:{kind}:{cid}','platform':platform,'kind':kind,
             'text':str(text or '')[:2000],'keyword':row.get('keyword',''),
-            'published_at':str(published or '')}
+            'published_at':str(published or ''),'url':url}
 
 
 def _source_key(raw, root):

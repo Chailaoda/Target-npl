@@ -39,6 +39,22 @@ class LiveTests(unittest.TestCase):
         self.assertNotIn('不应返回',json.dumps(result,ensure_ascii=False))
         self.assertEqual(latest(self.service)['run_id'],self.run_id)
 
+    def test_capture_row_builds_safe_video_url_for_comments_and_posts(self):
+        atomic_json(self.source/'checkpoint.json',{'status':'running','posts':1,'comments':2,'requests':1})
+        rows=[
+            {'platform':'douyin','object_type':'comment','keyword':'示例','data':{'comment_id':'99','aweme_id':'7525822211882913067','content':'评论原文'}},
+            {'platform':'xhs','object_type':'comment','keyword':'示例','data':{'comment_id':'88','content':'带追踪链接','url':'https://www.xiaohongshu.com/explore/123?xsec_token=secret'}},
+            {'platform':'douyin','object_type':'post','keyword':'示例','data':{'content_id':'bad','desc':'非法外链','url':'javascript:alert(1)'}},
+        ]
+        (self.source/'raw.jsonl').write_text(''.join(json.dumps(r,ensure_ascii=False)+'\n' for r in rows),encoding='utf-8')
+        result=live(self.service,self.run_id)
+        urls=[c['url'] for c in result['captured']]
+        self.assertEqual(urls,[
+            'https://www.douyin.com/video/7525822211882913067',
+            'https://www.xiaohongshu.com/explore/123',
+            '',
+        ])
+
     def test_committed_progress_and_final_candidates_use_same_scope_as_report(self):
         rows=[{'content_id':str(i),'text':place+'示例活动，我喜欢，找搭子一起去','author':'','published_at':'2026-10-30T00:00:00Z'} for i,place in enumerate(['示例城市甲','示例城市乙'],1)]
         raw=self.source/'raw.jsonl';raw.write_text(''.join(json.dumps(r,ensure_ascii=False)+'\n' for r in rows),encoding='utf-8')
