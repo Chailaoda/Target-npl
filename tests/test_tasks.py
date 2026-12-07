@@ -113,7 +113,7 @@ class TaskTests(unittest.TestCase):
                  {'op':'replace','path':'/task/scope/locations','value':['示例城市甲']},
                  {'op':'replace','path':'/policy/topic_patterns','value':[r'示例活动\s*现场']}]
         envelope={'choices':[{'finish_reason':'tool_calls','message':{'tool_calls':[{'function':{'name':'draft_screening_task','arguments':json.dumps({'changes':changes,'assumptions':[],'unresolved':[]},ensure_ascii=False)}}]}}],'usage':{'total_tokens':10}}
-        with patch('content_screening.task_planner.ROOT',self.root),patch('content_screening.task_planner.load_connection',return_value=config),patch('content_screening.task_planner.read_key',return_value='not-a-real-key'),patch('content_screening.task_planner.request',return_value=(json.dumps(envelope).encode(),{})):
+        with patch('content_screening.task_planner.ROOT',self.root),patch('content_screening.task_planner.load_connection',return_value=config),patch('content_screening.task_planner.request',return_value=(json.dumps(envelope).encode(),{})):
             bundle,usage=compile_goal('测试目标',self.service.get()['bundle'],{})
         self.assertEqual(bundle['task']['scope']['locations'],['示例城市甲'])
         self.assertEqual(bundle['policy']['topic_patterns'],[r'示例活动\s*现场'])

@@ -6,24 +6,33 @@ import urllib.request
 from urllib.parse import urlsplit
 
 
+LOCAL_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost"})
+
+
 class NetworkError(ValueError):
     pass
 
 
-def check_url(url, hosts):
+def check_url(url, hosts, *, allow_local_http=False):
     parsed = urlsplit(url)
+    if allow_local_http and parsed.scheme == "http":
+        if (parsed.hostname not in LOCAL_LOOPBACK_HOSTS or parsed.hostname not in hosts or
+                parsed.username or parsed.password or parsed.port is None or not (1 <= parsed.port <= 65535)):
+            raise NetworkError("仅允许已配置本机回环 HTTP 网关入口")
+        return
     if (parsed.scheme != "https" or parsed.hostname not in hosts or
             parsed.username or parsed.password or parsed.port not in (None, 443)):
         raise NetworkError("仅允许已配置平台的 HTTPS 公网入口")
 
 
 class RestrictedRedirect(urllib.request.HTTPRedirectHandler):
-    def __init__(self, hosts):
+    def __init__(self, hosts, *, allow_local_http=False):
         self.hosts = hosts
+        self.allow_local_http = allow_local_http
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         try:
-            check_url(newurl, self.hosts)
+            check_url(newurl, self.hosts, allow_local_http=self.allow_local_http)
         except ValueError:
             target = urlsplit(newurl)
             raise NetworkError(f"平台跳转已阻断：目标协议 {target.scheme}，主机 {target.hostname}；未放宽入口或切换代理") from None
@@ -32,20 +41,20 @@ class RestrictedRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def make_opener(mode, hosts):
+def make_opener(mode, hosts, *, allow_local_http=False):
     if mode not in ("direct", "system"):
         raise ValueError("未知网络模式")
     # An explicit empty mapping bypasses environment AND Windows registry proxies.
     proxy = urllib.request.ProxyHandler({}) if mode == "direct" else urllib.request.ProxyHandler()
-    return urllib.request.build_opener(proxy, RestrictedRedirect(hosts))
+    return urllib.request.build_opener(proxy, RestrictedRedirect(hosts, allow_local_http=allow_local_http))
 
 
-def request(url, *, hosts, mode, payload=None, key=None, timeout=20, max_bytes=2_000_000):
+def request(url, *, hosts, mode, payload=None, key=None, timeout=20, max_bytes=2_000_000, allow_local_http=False):
     from .runtime_context import current_context
     context=current_context()
     if not context.deployment.get("test_isolated"):
         context.require_external('network')
-    check_url(url, hosts)
+    check_url(url, hosts, allow_local_http=allow_local_http)
     headers = {"User-Agent": "FestivalMatch/0.1", "Accept": "application/json,text/html"}
     if key:
         headers["Authorization"] = "Bearer " + key
@@ -55,7 +64,7 @@ def request(url, *, hosts, mode, payload=None, key=None, timeout=20, max_bytes=2
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers)
     try:
-        with make_opener(mode, hosts).open(req, timeout=timeout) as response:
+        with make_opener(mode, hosts, allow_local_http=allow_local_http).open(req, timeout=timeout) as response:
             body = response.read(max_bytes + 1)
             if len(body) > max_bytes:
                 raise NetworkError("响应超过读取上限，已停止；没有切换代理重试")

@@ -58,13 +58,13 @@ class AdversarialReviewTests(unittest.TestCase):
 
     def _compile(self, envelope, goal="找示例活动的同行搭子", bundle=None):
         config = {"ark": {
-            "base_url": "https://ark.cn-beijing.volces.com/api/v3",
-            "model": "ep-test",
+            "provider": "magpie",
+            "base_url": "http://127.0.0.1:18080/v1",
+            "model": "our-free-model/stepfun-ai/step-5-preview",
+            "api_key": "magpie",
             "proxy_mode": "direct",
-            "credential_target": "Target-npl/VolcengineArk",
         }}
         with patch("content_screening.task_planner.load_connection", return_value=config), \
-             patch("content_screening.task_planner.read_key", return_value="not-a-real-key"), \
              patch("content_screening.task_planner.request",
                    return_value=(json.dumps(envelope).encode(), {})), \
              patch("content_screening.task_planner.atomic_json"):
