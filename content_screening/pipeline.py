@@ -172,7 +172,7 @@ def run(input_path, profile_path, db_path, output_path, evaluator=None, evaluato
 
 
 def main():
-    parser = argparse.ArgumentParser(description="示例活动公开内容导入、火山视频直连入口、方舟模型分类")
+    parser = argparse.ArgumentParser(description="示例活动公开内容导入、视频直连入口、MagPie 本地模型分类")
     sub = parser.add_subparsers(dest="command", required=True)
     command = sub.add_parser("run", help="导入并输出带原文证据的报告")
     command.add_argument("--input", required=True)

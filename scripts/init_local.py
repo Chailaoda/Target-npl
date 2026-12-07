@@ -104,12 +104,21 @@ def _migrate_legacy_connection(path, source_path):
         return False
     if not _is_legacy_ark_connection(current):
         return False
-    backup = path.with_name(path.name + '.ark-backup')
-    if backup.exists():
-        from datetime import datetime, timezone
-        stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-        backup = path.with_name(f'{path.name}.ark-backup-{stamp}')
-    backup.write_bytes(path.read_bytes())
+    raw_bytes = path.read_bytes()
+    backup = None
+    candidates = [path.with_name(path.name + '.ark-backup')] + [
+        path.with_name(f'{path.name}.ark-backup.{idx}') for idx in range(1, 1000)
+    ]
+    for candidate in candidates:
+        try:
+            with candidate.open('xb') as stream:
+                stream.write(raw_bytes)
+            backup = candidate
+            break
+        except FileExistsError:
+            continue
+    if backup is None:
+        raise OSError('无法创建旧连接配置备份文件')
     tmp = path.with_name(path.name + '.tmp')
     tmp.write_bytes(source_path.read_bytes())
     tmp.replace(path)

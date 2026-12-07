@@ -117,6 +117,14 @@ class ConnectionTests(unittest.TestCase):
             loaded = load_connection(target)
             self.assertEqual(loaded["ark"]["base_url"], "http://127.0.0.1:18080/v1")
             self.assertFalse(_migrate_legacy_connection(target, root / "examples/connection.example.json"))
+            # Re-migrating when .ark-backup already exists must never overwrite it.
+            legacy2 = {**legacy, "ark": {**legacy["ark"], "model": "ep-second"}}
+            target.write_text(json.dumps(legacy2, ensure_ascii=False), encoding="utf-8")
+            self.assertTrue(_migrate_legacy_connection(target, root / "examples/connection.example.json"))
+            self.assertEqual(json.loads(backup.read_text(encoding="utf-8")), legacy)
+            backup2 = Path(tmp) / "connection.json.ark-backup.1"
+            self.assertTrue(backup2.is_file())
+            self.assertEqual(json.loads(backup2.read_text(encoding="utf-8")), legacy2)
 
     def test_hashtag_only_evidence_is_not_confirmed_intent(self):
         for text, quote in (("#示例活动搭子 #乙类示例活动", "#示例活动搭子 #乙类示例活动"), ("快乐周末 #示例活动搭子", "示例活动搭子")):
