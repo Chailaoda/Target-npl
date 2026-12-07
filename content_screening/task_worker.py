@@ -36,7 +36,20 @@ def execute(run_id,root=None):
             update(status='not_started_budget',phase='stopped',
                    message='今日模型调用额度已用完，未启动采集；额度将在 UTC 次日重置。')
             return state
-        if execution['source']=='existing':source=service.dataset(execution['dataset_id'])
+        if execution['source']=='existing':
+            source=service.dataset(execution['dataset_id'])
+            meta_path=source.parent/'checkpoint.json'
+            if meta_path.is_file():
+                meta=json.loads(meta_path.read_text(encoding='utf-8'))
+                meta_status=meta.get('status')
+                collection_warnings=meta.get('warnings') or []
+                if meta_status and meta_status not in ('completed','completed_empty'):
+                    platform_statuses=meta.get('platform_statuses') or []
+                    incomplete_platforms=meta.get('incomplete_platforms') or [
+                        p.get('platform') for p in platform_statuses
+                        if p.get('status') not in ('completed','completed_empty')]
+                    collection_status=meta_status
+                    collection_incomplete=True
         else:
             update(phase='collecting')
             from .multi_collection import collect_selected
@@ -75,8 +88,15 @@ def execute(run_id,root=None):
                            collection_warning_count=len(collection_warnings));return state
             else:
                 source=Path(data['raw_file'])
-        update(phase='analyzing',dataset_id=source.parent.name,input_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
-               collection_warnings=collection_warnings,collection_warning_count=len(collection_warnings))
+        analyzing_state={'phase':'analyzing','dataset_id':source.parent.name,
+                         'input_sha256':hashlib.sha256(source.read_bytes()).hexdigest(),
+                         'collection_warnings':collection_warnings,
+                         'collection_warning_count':len(collection_warnings)}
+        if collection_status is not None:
+            analyzing_state.update(collection_status=collection_status,
+                                   collection_incomplete=collection_incomplete,
+                                   incomplete_platforms=incomplete_platforms)
+        update(**analyzing_state)
         from .workflow import run
         from .db_access import resolve_db
         result=run(source,folder/'policy.json',resolve_db(),Path(root)/'output/task-runs'/run_id,

@@ -161,6 +161,9 @@ def main():
     job=ROOT/'data/collections'/datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ');job.mkdir(parents=True,exist_ok=False)
     sys.path.insert(0,str(upstream));os.chdir(upstream)
     try:state=asyncio.run(asyncio.wait_for(collect(settings,job,progress),timeout=settings['timeout_seconds']))
+    except TimeoutError:
+        checkpoint=job/'checkpoint.json';state=json.loads(checkpoint.read_text(encoding='utf-8')) if checkpoint.exists() else {'records':0,'posts':0,'comments':0,'requests':0,'raw_file':str(job/'raw.jsonl'),'settings':settings}
+        state.update(status='partial' if state['records'] else 'failed',errors=[{'stage':'collection','code':'TIME_LIMIT'}])
     except Exception as error:
         checkpoint=job/'checkpoint.json';state=json.loads(checkpoint.read_text(encoding='utf-8')) if checkpoint.exists() else {'records':0,'posts':0,'comments':0,'requests':0,'raw_file':str(job/'raw.jsonl'),'settings':settings}
         state.update(status='partial' if state['records'] else 'failed',errors=[{'stage':'collection','code':str(error) if re.fullmatch(r'HTTP_\d{3}',str(error)) or str(error) in ('REQUEST_LIMIT','PLATFORM_RESTRICTION','SOURCE_SHAPE_CHANGED','EMPTY_DETAIL','REQUEST_REJECTED','PROXY_REJECTED','RESPONSE_TOO_LARGE') else type(error).__name__}])
