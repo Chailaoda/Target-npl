@@ -19,7 +19,7 @@ sys.path.insert(0,str(ROOT))
 from content_screening.platforms import PLATFORMS
 from content_screening.platform_adapter import attach_store,disable_request_retries,search,post_id,detail,comments,detail_id
 from content_screening.platform_projection import project
-from scripts.mediacrawler_collect import load_settings,ensure_browser,publish_result,release_browser,NEEDS_USER_CODES,PINNED_COMMIT,ALLOWED_UPSTREAM_COMMITS,FORK_COMMIT
+from scripts.mediacrawler_collect import load_settings,ensure_browser,publish_result,release_browser,NEEDS_USER_CODES,PINNED_COMMIT,ALLOWED_UPSTREAM_COMMITS,FORK_COMMIT,_CollectionTimeLimit,_run_with_time_limit
 from content_screening.vendor_env import resolve_vendor_env,VendorEnvironmentError
 from content_screening import browser_window
 from content_screening.task_service import atomic_json
@@ -160,8 +160,8 @@ def main():
     os.environ.update(vendor.overrides())
     job=ROOT/'data/collections'/datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ');job.mkdir(parents=True,exist_ok=False)
     sys.path.insert(0,str(upstream));os.chdir(upstream)
-    try:state=asyncio.run(asyncio.wait_for(collect(settings,job,progress),timeout=settings['timeout_seconds']))
-    except TimeoutError:
+    try:state=asyncio.run(_run_with_time_limit(collect(settings,job,progress),settings['timeout_seconds']))
+    except _CollectionTimeLimit:
         checkpoint=job/'checkpoint.json';state=json.loads(checkpoint.read_text(encoding='utf-8')) if checkpoint.exists() else {'records':0,'posts':0,'comments':0,'requests':0,'raw_file':str(job/'raw.jsonl'),'settings':settings}
         state.update(status='partial' if state['records'] else 'failed',errors=[{'stage':'collection','code':'TIME_LIMIT'}])
     except Exception as error:

@@ -181,7 +181,7 @@ class CollectionResilienceTests(unittest.TestCase):
         self.assertEqual(raw_info["raw_lines"], 0)
         self.assertTrue(any(e.get("code") == "JSONDecodeError" for e in result["errors"]))
 
-    def test_platform_collect_timeout_writes_time_limit_and_merges_into_parent(self):
+    def _run_platform_collect_in_parent(self, collect_impl, short_limit=None):
         from scripts import platform_collect
 
         with tempfile.TemporaryDirectory(dir=ROOT / "tmp/tests", ignore_cleanup_errors=True) as temp:
@@ -198,27 +198,21 @@ class CollectionResilienceTests(unittest.TestCase):
                 python=Path(sys.executable), source_dir=upstream, sha="abc",
                 overrides=lambda: {}, launch_env=lambda: {})
             context = types.SimpleNamespace(deployment={"test_isolated": True})
-
-            async def timed_out_collect(cfg, job, progress):
-                raw = job / "raw.jsonl"
-                raw.write_text(json.dumps({
-                    "platform": "xhs", "object_type": "post", "keyword": "示例",
-                    "data": {"content_id": "1", "text": "公开原文", "author_id": "u1"},
-                }, ensure_ascii=False) + "\n", encoding="utf-8")
-                atomic_json(job / "checkpoint.json", {
-                    "status": "running", "records": 1, "posts": 1, "comments": 0, "requests": 2,
-                    "raw_file": str(raw), "settings": cfg, "identity_mode": "public_source",
-                })
-                raise TimeoutError
+            real_timeout = asyncio.timeout
 
             def run_platform_script(command, *args, **kwargs):
                 argv = ["platform_collect.py", *command[command.index("--config"):]]
                 cwd_before = Path.cwd()
+                timeout_patch = (
+                    patch.object(asyncio, "timeout", side_effect=lambda _sec: real_timeout(short_limit))
+                    if short_limit is not None else patch.object(asyncio, "timeout", real_timeout)
+                )
                 try:
                     with patch.object(platform_collect, "ROOT", root), \
                          patch.object(adapter, "ROOT", root), \
                          patch.object(platform_collect, "resolve_vendor_env", return_value=vendor), \
-                         patch.object(platform_collect, "collect", side_effect=timed_out_collect), \
+                         patch.object(platform_collect, "collect", side_effect=collect_impl), \
+                         timeout_patch, \
                          patch.object(sys, "argv", argv):
                         code = platform_collect.main()
                 finally:
@@ -231,12 +225,50 @@ class CollectionResilienceTests(unittest.TestCase):
                  patch("content_screening.multi_collection.subprocess.run", side_effect=run_platform_script):
                 result = collect_selected(settings, folder, root)
 
-            self.assertEqual(result["status"], "partial")
-            self.assertEqual(result["records"], 1)
-            self.assertEqual(result["incomplete_platforms"], ["xhs"])
-            self.assertEqual(result["platform_statuses"][0]["status"], "partial")
-            self.assertEqual(result["platform_statuses"][0]["exit_code"], 2)
-            self.assertEqual(len(Path(result["raw_file"]).read_text(encoding="utf-8").splitlines()), 1)
+            receipt = json.loads((root / "output/collections" / f"{folder.name}-xhs.json").read_text(encoding="utf-8"))
+            raw_lines = len(Path(result["raw_file"]).read_text(encoding="utf-8").splitlines())
+            return result, receipt, raw_lines
+
+    def test_platform_collect_time_limit_expiration_merges_into_parent(self):
+        async def slow_collect(cfg, job, progress):
+            raw = job / "raw.jsonl"
+            raw.write_text(json.dumps({
+                "platform": "xhs", "object_type": "post", "keyword": "示例",
+                "data": {"content_id": "1", "text": "公开原文", "author_id": "u1"},
+            }, ensure_ascii=False) + "\n", encoding="utf-8")
+            atomic_json(job / "checkpoint.json", {
+                "status": "running", "records": 1, "posts": 1, "comments": 0, "requests": 2,
+                "raw_file": str(raw), "settings": cfg, "identity_mode": "public_source",
+            })
+            await asyncio.sleep(0.2)
+
+        result, receipt, raw_lines = self._run_platform_collect_in_parent(slow_collect, short_limit=0.02)
+        self.assertEqual(receipt["errors"], [{"stage": "collection", "code": "TIME_LIMIT"}])
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["records"], 1)
+        self.assertEqual(result["incomplete_platforms"], ["xhs"])
+        self.assertEqual(result["platform_statuses"][0]["status"], "partial")
+        self.assertEqual(result["platform_statuses"][0]["exit_code"], 2)
+        self.assertEqual(raw_lines, 1)
+
+    def test_platform_collect_internal_timeout_is_not_merged(self):
+        async def io_timeout_collect(cfg, job, progress):
+            raw = job / "raw.jsonl"
+            raw.write_text(json.dumps({
+                "platform": "xhs", "object_type": "post", "keyword": "示例",
+                "data": {"content_id": "1", "text": "公开原文", "author_id": "u1"},
+            }, ensure_ascii=False) + "\n", encoding="utf-8")
+            atomic_json(job / "checkpoint.json", {
+                "status": "running", "records": 1, "posts": 1, "comments": 0, "requests": 2,
+                "raw_file": str(raw), "settings": cfg, "identity_mode": "public_source",
+            })
+            raise TimeoutError("internal io timeout")
+
+        result, receipt, raw_lines = self._run_platform_collect_in_parent(io_timeout_collect)
+        self.assertEqual(receipt["errors"], [{"stage": "collection", "code": "TimeoutError"}])
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["records"], 0)
+        self.assertEqual(raw_lines, 0)
 
     def test_datasets_includes_non_empty_partial_aggregate_and_excludes_children(self):
         import hashlib
