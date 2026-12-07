@@ -30,6 +30,7 @@ export interface CapturedItem {
   text: string
   keyword?: string
   published_at?: string
+  url?: string
 }
 
 export interface LiveData {
@@ -441,6 +442,11 @@ export default function RunMonitor({
                         <span className="tag">{item.kind === 'comment' ? '评论' : '作品'}</span>
                         {item.keyword && <span className="kw">#{item.keyword}</span>}
                         {shortDate(item.published_at) && <span className="mono">{shortDate(item.published_at)}</span>}
+                        {item.url?.startsWith('https://') && (
+                          <a className="feed-link" href={item.url} target="_blank" rel="noreferrer noopener">
+                            看原视频<ExternalLink size={11} />
+                          </a>
+                        )}
                       </div>
                       <p>{item.text ? highlight(item.text, [...includeWords, item.keyword || '']) : '（无文字内容）'}</p>
                     </div>
