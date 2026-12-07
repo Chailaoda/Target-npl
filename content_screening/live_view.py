@@ -127,13 +127,11 @@ def _capture_row(row):
     if isinstance(published,(int,float)) or str(published).isdigit():
         from .platform_projection import timestamp
         published=timestamp(published)
-    if platform=='douyin':
+    url_keys=('aweme_url','url') if platform=='douyin' else ('url','note_url','video_url','content_url')
+    url=next((cleaned for k in url_keys if (cleaned:=public_url(item.get(k) or '',platform))),'')
+    if not url and platform=='douyin':
         root=str(item.get('aweme_id') or item.get('root_id') or (cid if kind!='comment' else '') or '')
-        url=public_url(item.get('aweme_url') or item.get('url') or '',platform) or (
-            f'https://www.douyin.com/video/{root}' if root.isdigit() else '')
-    else:
-        raw_url=next((item.get(k) for k in ('url','note_url','video_url','content_url') if item.get(k)),'')
-        url=public_url(raw_url,platform)
+        url=f'https://www.douyin.com/video/{root}' if root.isdigit() else ''
     return {'id':f'{platform}:{kind}:{cid}','platform':platform,'kind':kind,
             'text':str(text or '')[:2000],'keyword':row.get('keyword',''),
             'published_at':str(published or ''),'url':url}

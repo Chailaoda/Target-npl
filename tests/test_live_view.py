@@ -43,7 +43,9 @@ class LiveTests(unittest.TestCase):
         atomic_json(self.source/'checkpoint.json',{'status':'running','posts':1,'comments':2,'requests':1})
         rows=[
             {'platform':'douyin','object_type':'comment','keyword':'示例','data':{'comment_id':'99','aweme_id':'7525822211882913067','content':'评论原文'}},
+            {'platform':'douyin','object_type':'comment','keyword':'示例','data':{'comment_id':'97','aweme_url':'https://evil.invalid/video/1','url':'https://www.douyin.com/video/7000000000000000001?from=share','content':'回退到有效备用链接'}},
             {'platform':'xhs','object_type':'comment','keyword':'示例','data':{'comment_id':'88','content':'带追踪链接','url':'https://www.xiaohongshu.com/explore/123?xsec_token=secret'}},
+            {'platform':'xhs','object_type':'post','keyword':'示例','data':{'content_id':'89','text':'回退 note_url','url':'https://evil.invalid/note/1','note_url':'https://www.xiaohongshu.com/explore/456?xsec_token=secret'}},
             {'platform':'douyin','object_type':'post','keyword':'示例','data':{'content_id':'bad','desc':'非法外链','url':'javascript:alert(1)'}},
         ]
         (self.source/'raw.jsonl').write_text(''.join(json.dumps(r,ensure_ascii=False)+'\n' for r in rows),encoding='utf-8')
@@ -51,7 +53,9 @@ class LiveTests(unittest.TestCase):
         urls=[c['url'] for c in result['captured']]
         self.assertEqual(urls,[
             'https://www.douyin.com/video/7525822211882913067',
+            'https://www.douyin.com/video/7000000000000000001',
             'https://www.xiaohongshu.com/explore/123',
+            'https://www.xiaohongshu.com/explore/456',
             '',
         ])
 
