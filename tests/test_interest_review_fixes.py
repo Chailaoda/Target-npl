@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from interest_fixture import make_fixture, public_row
+from interest_fixture import days_ago, make_fixture, public_row
 from content_screening.db_access import _schema_state
 from content_screening.interest_service import InterestService, analyze_text, define_topic
 
@@ -96,14 +96,14 @@ class ReviewFixesTests(unittest.TestCase):
 
     # P1: window metrics cached at analysis time must not disagree with detail view.
     def test_window_metrics_agree_after_time_advances(self):
-        self.rows(public_row("x1", "A", "我喜欢胶片摄影，这是我的拍摄经验。", "2026-11-09T00:00:00+00:00"))
+        self.rows(public_row("x1", "A", "我喜欢胶片摄影，这是我的拍摄经验。", days_ago(2)))
         self.service.analyze("胶片摄影")
         self.assertEqual(self.service.search("胶片摄影", window=30)["items"][0]["evidence_count"], 1)
         with closing(sqlite3.connect(self.db_path)) as db:
             db.row_factory = sqlite3.Row
             for row in db.execute("SELECT id,details_json FROM interest_evidence").fetchall():
                 item = json.loads(row["details_json"])
-                item["published_at"] = "2026-01-01T00:00:00+00:00"
+                item["published_at"] = days_ago(365)
                 item["published_display"] = item["published_at"]
                 db.execute("UPDATE interest_evidence SET published_at=?,details_json=? WHERE id=?",
                            (item["published_at"], json.dumps(item, ensure_ascii=False), row["id"]))

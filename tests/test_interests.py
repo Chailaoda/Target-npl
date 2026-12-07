@@ -10,19 +10,15 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+if str(ROOT / "tests") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tests"))
 
+from interest_fixture import days_ago, public_row
 from content_screening.account_repository import migrate
 from content_screening.interest_service import InterestService, define_topic, analyze_text
 from content_screening.pipeline import fingerprint
 from content_screening.workflow import run
 from content_screening.runtime_context import RuntimeContext, set_context, clear_context
-
-
-def public_row(cid, account_id, text, published="2026-11-01T00:00:00+00:00", platform="bilibili", **extra):
-    data = {"content_id": cid, "text": text, "author_id": account_id, "author": "公开账号",
-            "author_profile_url": f"https://space.bilibili.com/{account_id}", "anonymized": False,
-            "published_at": published, "url": f"https://www.bilibili.com/video/{cid}", "synthetic": True, **extra}
-    return {"platform": platform, "object_type": "post", "data": data}
 
 
 class InterestEngineTests(unittest.TestCase):
@@ -53,19 +49,20 @@ class InterestEngineTests(unittest.TestCase):
         return run(source, ROOT / "profiles/default.json", self.db_path, self.root / "out", mode="rules")
 
     def test_six_accounts_and_three_unrelated_topics(self):
+        duplicate_d1 = public_row("d1", "D", "我喜欢胶片摄影，持续分享拍摄经验。", days_ago(102))
         rows = [
-            public_row("a1", "A", "我喜欢胶片摄影，使用胶片相机拍摄并记录显影参数和实践经验。", "2026-10-01T00:00:00+00:00"),
-            public_row("a4", "A", "我喜欢胶片摄影，这是近期的拍摄实践与显影记录。", "2026-11-10T00:00:00+00:00"),
-            public_row("a2", "A", "胶片摄影的日常：对比底片和扫描效果，分享我的拍摄经验。", "2026-11-01T00:00:00+00:00"),
-            public_row("a3", "A", "胶片摄影冲洗教程，我的实践参数与扫描流程。", "2026-11-08T00:00:00+00:00"),
-            public_row("b1", "B", "路过看到胶片摄影展览。", "2026-08-01T00:00:00+00:00"),
-            public_row("c1", "C", "我批评胶片摄影的炒作，反对这种浪费。", "2026-10-01T00:00:00+00:00"),
-            public_row("c2", "C", "胶片摄影的价格让我反感，不推荐跟风。", "2026-11-02T00:00:00+00:00"),
-            public_row("d1", "D", "我喜欢胶片摄影，持续分享拍摄经验。", "2026-08-01T00:00:00+00:00"),
-            public_row("d1", "D", "我喜欢胶片摄影，持续分享拍摄经验。", "2026-08-01T00:00:00+00:00"),
+            public_row("a1", "A", "我喜欢胶片摄影，使用胶片相机拍摄并记录显影参数和实践经验。", days_ago(41)),
+            public_row("a4", "A", "我喜欢胶片摄影，这是近期的拍摄实践与显影记录。", days_ago(1)),
+            public_row("a2", "A", "胶片摄影的日常：对比底片和扫描效果，分享我的拍摄经验。", days_ago(10)),
+            public_row("a3", "A", "胶片摄影冲洗教程，我的实践参数与扫描流程。", days_ago(3)),
+            public_row("b1", "B", "路过看到胶片摄影展览。", days_ago(102)),
+            public_row("c1", "C", "我批评胶片摄影的炒作，反对这种浪费。", days_ago(41)),
+            public_row("c2", "C", "胶片摄影的价格让我反感，不推荐跟风。", days_ago(9)),
+            duplicate_d1,
+            duplicate_d1,
             public_row("e1", "", "我喜欢胶片摄影，但只有昵称没有稳定 ID。"),
-            public_row("f1", "F", "胶片摄影的旧拍摄记录，我的实践经验。", "2026-08-01T00:00:00+00:00"),
-            public_row("f2", "F", "我喜欢胶片摄影，最近的显影实践。", "2026-11-09T00:00:00+00:00"),
+            public_row("f1", "F", "胶片摄影的旧拍摄记录，我的实践经验。", days_ago(102)),
+            public_row("f2", "F", "我喜欢胶片摄影，最近的显影实践。", days_ago(2)),
             public_row("h1", "H", "我喜欢徒步露营，分享装备清单和路线经验。"),
             public_row("i1", "I", "我喜欢古典音乐，常听巴赫并记录演奏版本对比。"),
         ]
@@ -90,8 +87,8 @@ class InterestEngineTests(unittest.TestCase):
         self.assertEqual({item["account_id"] for item in recent_items}, {"A", "C", "F"})
 
     def test_windows_incremental_feedback_and_identity(self):
-        self.import_rows([public_row("x1", "A", "我喜欢胶片摄影，这是我的拍摄经验。", "2026-08-01T00:00:00+00:00"),
-                          public_row("x2", "A", "我喜欢胶片摄影，这是近期拍摄经验。", "2026-11-09T00:00:00+00:00"),
+        self.import_rows([public_row("x1", "A", "我喜欢胶片摄影，这是我的拍摄经验。", days_ago(102)),
+                          public_row("x2", "A", "我喜欢胶片摄影，这是近期拍摄经验。", days_ago(2)),
                           public_row("x3", "A", "胶片摄影，但没有可信时间。", "")])
         self.service.analyze("胶片摄影")
         all_result = self.service.search("胶片摄影")
