@@ -1,5 +1,6 @@
 """Shared isolated WP4 fixture helpers (not collected as tests)."""
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import sqlite3
@@ -16,7 +17,13 @@ from content_screening.runtime_context import RuntimeContext, set_context, clear
 from content_screening.workflow import run
 
 
-def public_row(cid, account_id, text, published="2026-11-01T00:00:00+00:00", platform="bilibili", **extra):
+def days_ago(days):
+    return (datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days)).isoformat()
+
+
+def public_row(cid, account_id, text, published=None, platform="bilibili", **extra):
+    if published is None:
+        published = days_ago(10)
     data = {"content_id": cid, "text": text, "author_id": account_id, "author": "公开账号",
             "author_profile_url": f"https://space.bilibili.com/{account_id}", "anonymized": False,
             "published_at": published, "url": f"https://www.bilibili.com/video/{cid}", "synthetic": True, **extra}
