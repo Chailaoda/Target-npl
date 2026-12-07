@@ -44,6 +44,8 @@ class RestrictedRedirect(urllib.request.HTTPRedirectHandler):
 def make_opener(mode, hosts, *, allow_local_http=False):
     if mode not in ("direct", "system"):
         raise ValueError("未知网络模式")
+    if allow_local_http and mode != "direct":
+        raise NetworkError("本机回环 HTTP 网关仅允许直连 direct，禁止使用代理")
     # An explicit empty mapping bypasses environment AND Windows registry proxies.
     proxy = urllib.request.ProxyHandler({}) if mode == "direct" else urllib.request.ProxyHandler()
     return urllib.request.build_opener(proxy, RestrictedRedirect(hosts, allow_local_http=allow_local_http))
@@ -54,6 +56,8 @@ def request(url, *, hosts, mode, payload=None, key=None, timeout=20, max_bytes=2
     context=current_context()
     if not context.deployment.get("test_isolated"):
         context.require_external('network')
+    if allow_local_http and mode != "direct":
+        raise NetworkError("本机回环 HTTP 网关仅允许直连 direct，禁止使用代理")
     check_url(url, hosts, allow_local_http=allow_local_http)
     headers = {"User-Agent": "FestivalMatch/0.1", "Accept": "application/json,text/html"}
     if key:

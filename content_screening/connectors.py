@@ -33,7 +33,7 @@ def validate_ark_route(ark):
     if (parsed.scheme != "http" or parsed.hostname not in LOCAL_MODEL_HOSTS or
             parsed.username or parsed.password or parsed.port is None or
             not (1 <= parsed.port <= 65535) or parsed.query or parsed.fragment or
-            not path.endswith("/v1")):
+            path != "/v1"):
         raise ValueError("模型入口仅支持本机回环 OpenAI 兼容网关（http://127.0.0.1:<端口>/v1）；未发请求")
     model = ark.get("model", "")
     if not isinstance(model, str) or not (1 <= len(model.strip()) <= 200):
@@ -129,7 +129,7 @@ def ark_evaluator(config, profile):
         rule = labels.get(label, {})
         start = record["text"].find(quote) if quote else 0
         return {"label": label, "name": rule.get("name", {"mention_only": "仅提及主题，意向不足", "uncertain": "信息不足，待核对", "unrelated": "未命中主题"}.get(label, label)), "score": rule.get("score", 0), "accepted": accepted,
-                "reason": reason, "engine": "volcengine_ark", "model": ark["model"], "response_model": envelope.get("model"), "usage": envelope.get("usage", {}),
+                "reason": reason, "engine": "magpie", "model": ark["model"], "response_model": envelope.get("model"), "usage": envelope.get("usage", {}),
                 "evidence": [{"start": start, "end": start + len(quote), "quote": quote}] if quote else []}
 
     return evaluate

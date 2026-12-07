@@ -66,6 +66,7 @@ class ConnectionTests(unittest.TestCase):
             evaluate = ark_evaluator(self.config, self.profile)
             result = evaluate({"text": "我喜欢示例活动"}, self.profile)
             self.assertTrue(result["accepted"])
+            self.assertEqual(result["engine"], "magpie")
             self.assertEqual(result["usage"]["total_tokens"], 100)
             self.assertEqual(transport.call_args.args[0], "http://127.0.0.1:18080/v1/chat/completions")
             self.assertEqual(transport.call_args.kwargs["mode"], "direct")
@@ -81,10 +82,41 @@ class ConnectionTests(unittest.TestCase):
             {"base_url": "http://192.168.1.10:18080/v1", "model": "our-free-model/demo", "proxy_mode": "direct"},
             {"base_url": "http://127.0.0.1:18080/v1", "model": "our-free-model/demo", "proxy_mode": "system"},
             {"base_url": "http://127.0.0.1:18080/api", "model": "our-free-model/demo", "proxy_mode": "direct"},
+            {"base_url": "http://127.0.0.1:18080/prefix/v1", "model": "our-free-model/demo", "proxy_mode": "direct"},
             {"base_url": "http://127.0.0.1:18080/v1", "model": "", "proxy_mode": "direct"},
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 validate_ark_route(bad)
+        with patch("urllib.request.getproxies", side_effect=AssertionError("must not discover proxy")):
+            with self.assertRaises(NetworkError):
+                make_opener("system", LOCAL_MODEL_HOSTS, allow_local_http=True)
+
+    def test_init_local_migrates_legacy_ark_connection_with_backup(self):
+        import tempfile
+        from scripts.init_local import _migrate_legacy_connection
+
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "connection.json"
+            legacy = {
+                "source": {"platform": "douyin", "proxy_mode": "direct"},
+                "ark": {
+                    "credential_kind": "coding_plan",
+                    "base_url": "https://ark.cn-beijing.volces.com/api/coding/v3",
+                    "model": "deepseek-v4.1-flash",
+                    "proxy_mode": "system",
+                    "credential_target": "Target-npl/VolcengineArk",
+                },
+            }
+            target.write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
+            migrated = _migrate_legacy_connection(target, root / "examples/connection.example.json")
+            self.assertTrue(migrated)
+            backup = Path(tmp) / "connection.json.ark-backup"
+            self.assertTrue(backup.is_file())
+            self.assertEqual(json.loads(backup.read_text(encoding="utf-8")), legacy)
+            loaded = load_connection(target)
+            self.assertEqual(loaded["ark"]["base_url"], "http://127.0.0.1:18080/v1")
+            self.assertFalse(_migrate_legacy_connection(target, root / "examples/connection.example.json"))
 
     def test_hashtag_only_evidence_is_not_confirmed_intent(self):
         for text, quote in (("#示例活动搭子 #乙类示例活动", "#示例活动搭子 #乙类示例活动"), ("快乐周末 #示例活动搭子", "示例活动搭子")):
