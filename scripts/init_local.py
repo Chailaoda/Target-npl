@@ -86,13 +86,13 @@ def _report_frontend():
 
 
 def _is_legacy_ark_connection(data):
-    ark = data.get('ark') if isinstance(data, dict) else None
+    if not isinstance(data, dict) or isinstance(data.get('model_presets'), list):
+        return False
+    ark = data.get('ark')
     if not isinstance(ark, dict):
         return False
-    base_url = str(ark.get('base_url') or '')
     return (
-        'volces.com' in base_url
-        or ark.get('credential_target') == 'Target-npl/VolcengineArk'
+        ark.get('credential_target') == 'Target-npl/VolcengineArk'
         or ark.get('credential_kind') in ('coding_plan', 'pay_as_you_go')
     )
 

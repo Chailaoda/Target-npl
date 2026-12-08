@@ -14,10 +14,13 @@ class AgentTools:
         schema=definition['inputSchema']
         if not isinstance(args,dict) or set(args)-set(schema['properties']) or not set(schema['required'])<=set(args):raise ValueError('工具参数缺失或包含不支持字段')
         from .platforms import catalog,open_login
+        from .connectors import get_model_config,save_model_config
         methods={'screening_platforms':lambda:catalog(self.service.root),'screening_platform_login':open_login,'screening_capabilities':capabilities,'screening_task_get':self.service.get,'screening_task_plan':self.service.plan,
                  'screening_task_submit':self.service.submit,
                  'screening_task_validate':self.service.validate,'screening_task_apply':self.service.apply,'screening_task_patch':self.service.patch,
-                 'screening_datasets':self.service.datasets,'screening_task_run':self.service.run,'screening_task_status':self.service.status,'screening_task_results':self.service.results}
+                 'screening_datasets':self.service.datasets,'screening_task_run':self.service.run,'screening_task_status':self.service.status,'screening_task_results':self.service.results,
+                 'screening_model_config_get':lambda:get_model_config(self.service.root),
+                 'screening_model_config_save':lambda **kw:save_model_config(self.service.root,**kw)}
         return methods[name](**args)
 
 

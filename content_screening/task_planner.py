@@ -5,7 +5,7 @@ import json
 import uuid
 
 from .active_config import ROOT
-from .connectors import load_connection,validate_ark_route,ARK_HOSTS
+from .connectors import load_connection,model_request_options
 from .network import request
 from .task_contract import apply_patch
 from .task_service import atomic_json
@@ -64,7 +64,8 @@ def compile_goal(goal,bundle,capabilities):
     context=current_context()
     if not context.deployment.get("test_isolated"):
         context.require_external('model')
-    config=load_connection(context.state_path('config/connection.json'));ark=config['ark'];validate_ark_route(ark)
+    config=load_connection(context.state_path('config/connection.json'));ark=config['ark']
+    chat_url,hosts,mode,allow_local_http,verify_public_ip,key=model_request_options(ark)
     schema={'type':'object','properties':{
         'changes':{'type':'array','maxItems':200,'items':{'type':'object','properties':{'op':{'type':'string','enum':['add','replace','remove']},'path':{'type':'string'},'value':{}},'required':['op','path','value'],'additionalProperties':False}},
         'assumptions':{'type':'array','items':{'type':'string'}},'unresolved':{'type':'array','items':{'type':'string'}}},'required':['changes','assumptions','unresolved'],'additionalProperties':False}
@@ -84,22 +85,22 @@ def compile_goal(goal,bundle,capabilities):
         '采集关键词和主题应一致，合理增加相关关键词，通过关键词扩大召回，结合地点与意向验收控制质量。'
         '平台可选 douyin/xhs/kuaishou/bilibili/weibo/tieba/zhihu；多平台采集时各平台共享设定的总配额池（shared_pool_budget），自动按实际抓取速度分配。'
         '当采集量、页数、请求数或模型调用额度需要扩大时，将变更直接写入 changes，不要写入 unresolved；系统会自动审核预算合规性并在必要时自动收敛至安全范围，无需人工干预。')
-    record={'created_at':datetime.now(timezone.utc).isoformat(),'goal_sha256':hashlib.sha256(goal.encode()).hexdigest(),'model':ark['model'],'status':'started','usage':{}}
+    record={'created_at':datetime.now(timezone.utc).isoformat(),'goal_sha256':hashlib.sha256(goal.encode()).hexdigest(),'model':ark['model'],'status':'started'}
     audit=context.state_path('data/planner-attempts')/f'{uuid.uuid4().hex}.json';atomic_json(audit,record)
     try:
-        key=(ark.get('api_key') or 'magpie').strip()
-        base_url=ark['base_url'].strip().rstrip('/')
-        body,_=request(base_url+'/chat/completions',hosts=ARK_HOSTS,mode='direct',key=key,timeout=60,allow_local_http=True,
+        body,_=request(chat_url,hosts=hosts,mode=mode,key=key,timeout=60,allow_local_http=allow_local_http,verify_public_ip=verify_public_ip,
             payload={'model':ark['model'],'messages':[{'role':'system','content':instructions},{'role':'user','content':json.dumps({'goal':goal,'current_bundle':bundle,'capabilities':capabilities},ensure_ascii=False)}],
                      'temperature':0,'max_tokens':6000,'tools':[{'type':'function','function':{'name':'draft_screening_task','description':'制定规范筛选任务的字段变更，不执行采集','parameters':schema}}],
                      'tool_choice':{'type':'function','function':{'name':'draft_screening_task'}}})
-        envelope=json.loads(body);record['usage']=envelope.get('usage',{});record['response_model']=envelope.get('model')
+        envelope=json.loads(body)
+        usage=envelope.get('usage',{}) if isinstance(envelope,dict) and isinstance(envelope.get('usage'),dict) else {}
+        response_model=envelope.get('model') if isinstance(envelope,dict) and isinstance(envelope.get('model'),str) else None
         choice=envelope['choices'][0]
         if choice['finish_reason']!='tool_calls':raise ValueError('目标转换未完整返回工具结果，未应用配置')
         calls=choice['message']['tool_calls']
         if len(calls)!=1 or calls[0]['function']['name']!='draft_screening_task':raise ValueError('目标转换工具格式无效')
         obj=json.loads(calls[0]['function']['arguments'])
-        record['operation_paths']=[op.get('path') if isinstance(op,dict) else type(op).__name__ for op in obj.get('changes',[])] if isinstance(obj,dict) else []
+        operation_paths=[op.get('path') if isinstance(op,dict) else type(op).__name__ for op in obj.get('changes',[])] if isinstance(obj,dict) else []
         if set(obj)!={'changes','assumptions','unresolved'}:raise ValueError('目标转换返回字段无效')
         operations=[]
         for op in obj['changes']:
@@ -112,9 +113,22 @@ def compile_goal(goal,bundle,capabilities):
         from .control_server import validate_bundle
         validate_bundle(proposal)
         record['status']='completed'
-        return proposal,record['usage']
-    except (ValueError,KeyError,TypeError,IndexError,OSError) as error:
-        record['status']='failed';record['error_code']=type(error).__name__
-        record['error_detail']=str(error)[:200]
+        record['usage']=usage
+        record['operation_paths']=operation_paths
+        if response_model is not None:
+            record['response_model']=response_model
+        return proposal,usage
+    except (ValueError,KeyError,TypeError,IndexError,OSError,RecursionError) as error:
+        failed_record={
+            'created_at':record['created_at'],
+            'goal_sha256':record['goal_sha256'],
+            'model':record['model'],
+            'status':'failed',
+            'error_code':type(error).__name__,
+        }
+        http_status=getattr(error,'http_status',None)
+        if isinstance(http_status,int):
+            failed_record['http_status']=http_status
+        record=failed_record
         raise ValueError('目标转换失败或未通过配置校验；未应用、未执行，没有自动重试') from None
     finally:atomic_json(audit,record)

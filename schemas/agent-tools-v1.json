@@ -1261,5 +1261,80 @@
       "destructiveHint": false,
       "openWorldHint": false
     }
+  },
+  {
+    "name": "screening_model_config_get",
+    "description": "只读查看当前生效模型 API 与全部已保存预设（密钥已脱敏）",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "screening_model_config_save",
+    "description": "自动新增、更新、切换或删除模型 API 预设（支持本机回环 HTTP 网关与外部公网 HTTPS 直连 OpenAI 兼容入口，外部密钥存入系统凭据管理器，返回脱敏结果）",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "enum": [
+            "upsert",
+            "activate",
+            "delete"
+          ]
+        },
+        "preset": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "provider": {
+              "type": "string"
+            },
+            "base_url": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "api_key": {
+              "type": "string"
+            },
+            "proxy_mode": {
+              "enum": [
+                "direct"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "preset_id": {
+          "type": "string"
+        },
+        "activate": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
   }
 ]
