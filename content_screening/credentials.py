@@ -21,6 +21,8 @@ def library():
     lib.CredWriteW.restype = wintypes.BOOL
     lib.CredReadW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(ctypes.POINTER(Credential))]
     lib.CredReadW.restype = wintypes.BOOL
+    lib.CredDeleteW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD]
+    lib.CredDeleteW.restype = wintypes.BOOL
     lib.CredFree.argtypes = [ctypes.c_void_p]
     return lib
 
@@ -42,9 +44,16 @@ def read_key(target):
     ptr = ctypes.POINTER(Credential)()
     if not lib.CredReadW(target, 1, 0, ctypes.byref(ptr)):
         if ctypes.get_last_error() == 1168:
-            raise ValueError("尚未配置本项目方舟 API Key；请在本机运行 configure-ark")
-        raise ValueError("无法读取本项目方舟凭证；未读取其他应用凭证")
+            raise ValueError("尚未配置本项目模型 API Key；请在工作台模型 API 配置中填写")
+        raise ValueError("无法读取本项目模型凭证；未读取其他应用凭证")
     try:
         return ctypes.string_at(ptr.contents.CredentialBlob, ptr.contents.CredentialBlobSize).decode("utf-8")
     finally:
         lib.CredFree(ptr)
+
+
+def delete_key(target):
+    lib = library()
+    if not lib.CredDeleteW(target, 1, 0):
+        if ctypes.get_last_error() != 1168:
+            raise ValueError("无法删除本项目模型凭证")

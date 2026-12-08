@@ -19,6 +19,7 @@ export interface ModelConfigState {
   active_id: string
   active: ModelPresetView
   presets: ModelPresetView[]
+  supported_proxy_modes?: { local: string[]; https: string[] }
 }
 
 type Props = {
@@ -37,27 +38,38 @@ const EMPTY_FORM = {
 
 export default function ModelConfigPanel({ api, notices }: Props) {
   const [state, setState] = useState<ModelConfigState | null>(null)
+  const [loadError, setLoadError] = useState('')
   const [saving, setSaving] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [originalBaseUrl, setOriginalBaseUrl] = useState('')
   const [form, setForm] = useState(EMPTY_FORM)
 
   const load = useCallback(async () => {
     try {
       const data = await api<ModelConfigState>('/api/model-config')
-      setState(data)
-    } catch {
-      // Offline tests without a live /api/model-config mock degrade cleanly.
+      if (data && Array.isArray(data.presets)) {
+        setState(data)
+        setLoadError('')
+      }
+    } catch (err: any) {
+      const msg = err?.message || '读取模型 API 配置失败'
+      setLoadError(msg)
+      notices.fail(msg)
     }
-  }, [api])
+  }, [api, notices])
 
   useEffect(() => {
     void load()
   }, [load])
 
-  const isLocalUrl = form.base_url.trim().startsWith('http://')
+  const normalizedBaseUrl = form.base_url.trim().replace(/\/+$/, '')
+  const isLocalUrl = normalizedBaseUrl.startsWith('http://')
+  const endpointChanged = Boolean(form.id && originalBaseUrl && normalizedBaseUrl !== originalBaseUrl)
+  const needsApiKey = !isLocalUrl && (!form.id || endpointChanged)
 
   const startCreate = () => {
     setForm(EMPTY_FORM)
+    setOriginalBaseUrl('')
     setEditing(true)
   }
 
@@ -70,6 +82,7 @@ export default function ModelConfigPanel({ api, notices }: Props) {
       api_key: '',
       proxy_mode: preset.is_local ? 'direct' : preset.proxy_mode,
     })
+    setOriginalBaseUrl(preset.base_url.trim().replace(/\/+$/, ''))
     setEditing(true)
   }
 
@@ -144,6 +157,13 @@ export default function ModelConfigPanel({ api, notices }: Props) {
         </button>
       </div>
 
+      {loadError && !state && (
+        <div className="model-preset-item">
+          <span className="model-preset-meta">模型配置加载失败：{loadError}</span>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => void load()}>重试</button>
+        </div>
+      )}
+
       {state && (
         <div className="model-preset-list">
           {state.presets.map(preset => {
@@ -197,8 +217,11 @@ export default function ModelConfigPanel({ api, notices }: Props) {
               <input className="input mono" value={form.base_url} onChange={e => setForm(f => ({ ...f, base_url: e.target.value }))} placeholder="http://127.0.0.1:18080/v1" />
             </label>
             <label className="field">
-              <span className="field-label">API Key<small>{form.id ? '留空保留原密钥' : isLocalUrl ? '本机可留空默认 magpie' : '必填'}</small></span>
-              <input className="input mono" type="password" value={form.api_key} onChange={e => setForm(f => ({ ...f, api_key: e.target.value }))} placeholder={form.id ? '留空不修改' : isLocalUrl ? 'magpie' : 'sk-...'} />
+              <span className="field-label">
+                API Key
+                <small>{endpointChanged && !isLocalUrl ? '已更换地址，需重新填写' : form.id ? '留空保留原密钥' : isLocalUrl ? '本机可留空默认 magpie' : '必填'}</small>
+              </span>
+              <input className="input mono" type="password" value={form.api_key} onChange={e => setForm(f => ({ ...f, api_key: e.target.value }))} placeholder={endpointChanged && !isLocalUrl ? '请重新输入新地址 API Key' : form.id ? '留空不修改' : isLocalUrl ? 'magpie' : 'sk-...'} />
             </label>
             <label className="field">
               <span className="field-label">网络模式</span>
@@ -209,7 +232,7 @@ export default function ModelConfigPanel({ api, notices }: Props) {
             </label>
           </div>
           <div className="model-form-actions">
-            <button type="button" className="btn btn-sm btn-primary" onClick={handleSave} disabled={saving || !form.base_url.trim() || !form.model.trim()}>
+            <button type="button" className="btn btn-sm btn-primary" onClick={handleSave} disabled={saving || !form.base_url.trim() || !form.model.trim() || (needsApiKey && !form.api_key.trim())}>
               保存并启用
             </button>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setEditing(false); setForm(EMPTY_FORM) }} disabled={saving}>

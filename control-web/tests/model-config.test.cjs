@@ -84,3 +84,13 @@ test('ModelConfigPanel loads masked presets and lets user add and switch models'
   fireEvent.click(screen.getByRole('button', { name: '启用' }))
   await waitFor(() => assert.ok(calls.some(c => c.body?.action === 'activate' && c.body.preset_id === 'magpie-default')))
 })
+
+test('ModelConfigPanel surfaces initial load error with retry', async () => {
+  const errors = []
+  const api = async () => { throw new Error('控制端暂不可达') }
+  const notices = { notify: () => {}, fail: msg => errors.push(msg), clear: () => {} }
+  render(React.createElement(ModelConfigPanel, { api, notices }))
+  await waitFor(() => assert.ok(screen.getByText(/模型配置加载失败：控制端暂不可达/)))
+  assert.ok(errors.includes('控制端暂不可达'))
+  assert.ok(screen.getByRole('button', { name: '重试' }))
+})

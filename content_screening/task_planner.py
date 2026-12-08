@@ -65,7 +65,7 @@ def compile_goal(goal,bundle,capabilities):
     if not context.deployment.get("test_isolated"):
         context.require_external('model')
     config=load_connection(context.state_path('config/connection.json'));ark=config['ark']
-    chat_url,hosts,mode,allow_local_http,key=model_request_options(ark)
+    chat_url,hosts,mode,allow_local_http,verify_public_ip,key=model_request_options(ark)
     schema={'type':'object','properties':{
         'changes':{'type':'array','maxItems':200,'items':{'type':'object','properties':{'op':{'type':'string','enum':['add','replace','remove']},'path':{'type':'string'},'value':{}},'required':['op','path','value'],'additionalProperties':False}},
         'assumptions':{'type':'array','items':{'type':'string'}},'unresolved':{'type':'array','items':{'type':'string'}}},'required':['changes','assumptions','unresolved'],'additionalProperties':False}
@@ -88,7 +88,7 @@ def compile_goal(goal,bundle,capabilities):
     record={'created_at':datetime.now(timezone.utc).isoformat(),'goal_sha256':hashlib.sha256(goal.encode()).hexdigest(),'model':ark['model'],'status':'started','usage':{}}
     audit=context.state_path('data/planner-attempts')/f'{uuid.uuid4().hex}.json';atomic_json(audit,record)
     try:
-        body,_=request(chat_url,hosts=hosts,mode=mode,key=key,timeout=60,allow_local_http=allow_local_http,
+        body,_=request(chat_url,hosts=hosts,mode=mode,key=key,timeout=60,allow_local_http=allow_local_http,verify_public_ip=verify_public_ip,
             payload={'model':ark['model'],'messages':[{'role':'system','content':instructions},{'role':'user','content':json.dumps({'goal':goal,'current_bundle':bundle,'capabilities':capabilities},ensure_ascii=False)}],
                      'temperature':0,'max_tokens':6000,'tools':[{'type':'function','function':{'name':'draft_screening_task','description':'制定规范筛选任务的字段变更，不执行采集','parameters':schema}}],
                      'tool_choice':{'type':'function','function':{'name':'draft_screening_task'}}})
@@ -114,6 +114,8 @@ def compile_goal(goal,bundle,capabilities):
         return proposal,record['usage']
     except (ValueError,KeyError,TypeError,IndexError,OSError) as error:
         record['status']='failed';record['error_code']=type(error).__name__
-        record['error_detail']=str(error)[:200]
+        http_status=getattr(error,'http_status',None)
+        if isinstance(http_status,int):
+            record['http_status']=http_status
         raise ValueError('目标转换失败或未通过配置校验；未应用、未执行，没有自动重试') from None
     finally:atomic_json(audit,record)

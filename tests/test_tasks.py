@@ -125,17 +125,37 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(response['result']['protocolVersion'],'2025-11-25')
         listing=dispatch({'jsonrpc':'2.0','id':2,'method':'tools/list'},tools)
         self.assertEqual(len(listing['result']['tools']),15)
-        (self.root/'config/connection.json').write_bytes((ROOT/'config/connection.json').read_bytes())
+        synthetic_conn={
+            'source':{'platform':'douyin','proxy_mode':'direct'},
+            'ark':{'id':'magpie-default','name':'MagPie','provider':'magpie','base_url':'http://127.0.0.1:18080/v1','model':'our-free-model/demo','api_key':'magpie','proxy_mode':'direct'},
+        }
+        (self.root/'config/connection.json').write_text(json.dumps(synthetic_conn,ensure_ascii=False),encoding='utf-8')
         cfg=dispatch({'jsonrpc':'2.0','id':21,'method':'tools/call','params':{'name':'screening_model_config_get','arguments':{}}},tools)
         self.assertFalse(cfg['result']['isError'])
         self.assertIn('active_id',cfg['result']['structuredContent'])
-        saved=dispatch({'jsonrpc':'2.0','id':22,'method':'tools/call','params':{'name':'screening_model_config_save','arguments':{
-            'action':'upsert','activate':True,'preset':{
-                'id':'remote-demo','name':'示例外部模型','base_url':'https://api.example.com/v1',
-                'model':'demo-chat','api_key':'sk-demo-secret-123456','proxy_mode':'direct'}}}},tools)
-        self.assertFalse(saved['result']['isError'])
-        self.assertEqual(saved['result']['structuredContent']['active_id'],'remote-demo')
-        self.assertNotIn('sk-demo-secret-123456',json.dumps(saved,ensure_ascii=False))
+        self.assertIn('supported_proxy_modes',cfg['result']['structuredContent'])
+        with patch('content_screening.connectors.save_key') as save_secret, patch('content_screening.connectors.delete_key'):
+            saved=dispatch({'jsonrpc':'2.0','id':22,'method':'tools/call','params':{'name':'screening_model_config_save','arguments':{
+                'action':'upsert','activate':True,'preset':{
+                    'id':'remote-demo','name':'示例外部模型','base_url':'https://api.example.com/v1',
+                    'model':'demo-chat','api_key':'sk-demo-secret-123456','proxy_mode':'direct'}}}},tools)
+            self.assertFalse(saved['result']['isError'])
+            self.assertEqual(saved['result']['structuredContent']['active_id'],'remote-demo')
+            self.assertNotIn('sk-demo-secret-123456',json.dumps(saved,ensure_ascii=False))
+            self.assertNotIn('sk-demo-secret-123456',(self.root/'config/connection.json').read_text(encoding='utf-8'))
+            save_secret.assert_called_once()
+            # Changing base_url without re-supplying api_key must fail closed.
+            bad_change=dispatch({'jsonrpc':'2.0','id':23,'method':'tools/call','params':{'name':'screening_model_config_save','arguments':{
+                'action':'upsert','activate':True,'preset':{
+                    'id':'remote-demo','name':'换地址','base_url':'https://other.example.com/v1',
+                    'model':'demo-chat','api_key':'','proxy_mode':'direct'}}}},tools)
+            self.assertTrue(bad_change['result']['isError'])
+            # Non-boolean activate ("false") must be rejected.
+            bad_bool=dispatch({'jsonrpc':'2.0','id':24,'method':'tools/call','params':{'name':'screening_model_config_save','arguments':{
+                'action':'upsert','activate':'false','preset':{
+                    'id':'local-2','name':'本地2','base_url':'http://127.0.0.1:18080/v1',
+                    'model':'our-free-model/demo2','proxy_mode':'direct'}}}},tools)
+            self.assertTrue(bad_bool['result']['isError'])
         response=dispatch({'jsonrpc':'2.0','id':3,'method':'tools/call','params':{'name':'screening_task_get'}},tools)
         self.assertFalse(response['result']['isError']);self.assertIn('task',response['result']['structuredContent']['bundle'])
         with self.assertRaises(ValueError):tools.call('screening_task_run',{'revision':'baseline','request_id':'test','spawn':False})
