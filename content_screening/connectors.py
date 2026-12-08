@@ -18,7 +18,7 @@ _PRIVATE_TLDS = (".local", ".internal", ".localhost", ".lan", ".home", ".arpa")
 _PRESET_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _SAFE_API_PATH_RE = re.compile(r"^/[A-Za-z0-9._/-]{1,120}$")
 _CREDENTIAL_PREFIX = "Target-npl/ModelPreset/"
-_CREDENTIAL_TARGET_RE = re.compile(r"^Target-npl/ModelPreset/(?:[0-9a-f]{12}/)?[A-Za-z0-9_-]{1,64}(?:/[0-9a-f]{12})?$")
+_CREDENTIAL_TARGET_RE = re.compile(r"^Target-npl/ModelPreset/([0-9a-f]{12})/[A-Za-z0-9_-]{1,64}/[0-9a-f]{12}$")
 _PRESET_ALLOWED_KEYS = frozenset({"id", "name", "provider", "base_url", "model", "api_key", "proxy_mode"})
 _SUPPORTED_PROXY_MODES = {"local": ["direct"], "https": ["direct"]}
 _UNSET = object()
@@ -39,8 +39,25 @@ def _is_public_domain(hostname):
     return all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels)
 
 
-def _valid_credential_target(target):
-    return isinstance(target, str) and bool(_CREDENTIAL_TARGET_RE.fullmatch(target))
+def _instance_root_tag(root):
+    return hashlib.sha256(str(Path(root).resolve()).encode("utf-8")).hexdigest()[:12]
+
+
+def _root_tag_for_connection_path(path):
+    resolved = Path(path).resolve()
+    root = resolved.parent.parent if resolved.parent.name == "config" else resolved.parent
+    return _instance_root_tag(root)
+
+
+def _valid_credential_target(target, root_tag=None):
+    if not isinstance(target, str):
+        return False
+    match = _CREDENTIAL_TARGET_RE.fullmatch(target)
+    if not match:
+        return False
+    if root_tag is not None and match.group(1) != root_tag:
+        return False
+    return True
 
 
 def load_connection(path):
@@ -48,11 +65,11 @@ def load_connection(path):
     if config["source"].get("platform") not in ("huoshan", "douyin") or config["source"].get("proxy_mode") != "direct":
         raise ValueError("数据渠道只支持已确认平台直连，不允许回退代理")
     ark = config["ark"]
-    validate_ark_route(ark)
+    validate_ark_route(ark, root_tag=_root_tag_for_connection_path(path))
     return config
 
 
-def validate_ark_route(ark):
+def validate_ark_route(ark, root_tag=None):
     if not isinstance(ark, dict):
         raise ValueError("无效模型网关配置")
     base_url = ark.get("base_url", "")
@@ -84,8 +101,8 @@ def validate_ark_route(ark):
         if ark.get("api_key") is not None:
             raise ValueError("外部 HTTPS 模型配置不得在文件中保存明文 API Key，请改用系统凭据引用")
         cred_target = ark.get("credential_target")
-        if not _valid_credential_target(cred_target):
-            raise ValueError("外部 HTTPS 模型入口必须配置有效的系统凭据引用；未发请求")
+        if not _valid_credential_target(cred_target, root_tag=root_tag):
+            raise ValueError("外部 HTTPS 模型入口必须配置归属当前实例的系统凭据引用；未发请求")
     else:
         raise ValueError("模型入口仅支持本机回环 HTTP 或公网 HTTPS 地址；未发请求")
 
@@ -114,7 +131,7 @@ def mask_api_key(key):
     return f"{text[:3]}****{text[-4:]}"
 
 
-def _stored_preset(raw, fallback_id="default"):
+def _stored_preset(raw, fallback_id="default", root_tag=None):
     preset_id = str(raw.get("id") or fallback_id).strip()
     if not _PRESET_ID_RE.fullmatch(preset_id):
         raise ValueError("模型预设 ID 仅允许 1–64 位字母、数字、下划线或横线")
@@ -142,7 +159,7 @@ def _stored_preset(raw, fallback_id="default"):
         if raw.get("credential_target"):
             entry["credential_target"] = str(raw["credential_target"]).strip()
             entry["api_key_masked"] = str(raw.get("api_key_masked") or "****")
-    validate_ark_route(entry)
+    validate_ark_route(entry, root_tag=root_tag)
     return entry
 
 
@@ -167,7 +184,8 @@ def _public_preset(entry):
     }
 
 
-def _read_connection_presets(path):
+def _read_connection_presets(path, root_tag=None):
+    root_tag = root_tag or _root_tag_for_connection_path(path)
     config = load_connection(path)
     ark = config["ark"]
     raw_presets = config.get("model_presets")
@@ -177,11 +195,11 @@ def _read_connection_presets(path):
         for item in raw_presets:
             if not isinstance(item, dict):
                 continue
-            entry = _stored_preset(item, fallback_id=f"preset-{len(presets) + 1}")
+            entry = _stored_preset(item, fallback_id=f"preset-{len(presets) + 1}", root_tag=root_tag)
             if entry["id"] not in seen:
                 seen.add(entry["id"])
                 presets.append(entry)
-    active = _stored_preset(ark, fallback_id=str(ark.get("id") or "default"))
+    active = _stored_preset(ark, fallback_id=str(ark.get("id") or "default"), root_tag=root_tag)
     if not any(p["id"] == active["id"] for p in presets):
         presets.insert(0, active)
     else:
@@ -225,9 +243,9 @@ def save_model_config(root, action, preset=_UNSET, preset_id=_UNSET, activate=Tr
 
     path = Path(root) / "config/connection.json"
     lock_path = path.parent / ".connection.lock"
-    root_tag = hashlib.sha256(str(Path(root).resolve()).encode("utf-8")).hexdigest()[:12]
+    root_tag = _instance_root_tag(root)
     with write_lock(lock_path):
-        config, active, presets = _read_connection_presets(path)
+        config, active, presets = _read_connection_presets(path, root_tag=root_tag)
         new_cred_created = None
         old_cred_to_delete = None
         if action == "upsert":
@@ -266,7 +284,7 @@ def save_model_config(root, action, preset=_UNSET, preset_id=_UNSET, activate=Tr
                     entry["api_key"] = existing["api_key"]
                 else:
                     entry["api_key"] = "magpie"
-                entry = _stored_preset(entry, fallback_id=target_id)
+                entry = _stored_preset(entry, fallback_id=target_id, root_tag=root_tag)
                 if existing and existing.get("credential_target"):
                     old_cred_to_delete = existing["credential_target"]
             else:
@@ -274,15 +292,15 @@ def save_model_config(root, action, preset=_UNSET, preset_id=_UNSET, activate=Tr
                     cred_target = f"{_CREDENTIAL_PREFIX}{root_tag}/{target_id}/{uuid.uuid4().hex[:12]}"
                     entry["credential_target"] = cred_target
                     entry["api_key_masked"] = mask_api_key(raw_key)
-                    entry = _stored_preset(entry, fallback_id=target_id)
+                    entry = _stored_preset(entry, fallback_id=target_id, root_tag=root_tag)
                     save_key(cred_target, raw_key)
                     new_cred_created = cred_target
                     if existing and existing.get("credential_target"):
                         old_cred_to_delete = existing["credential_target"]
-                elif same_endpoint and existing.get("credential_target"):
+                elif same_endpoint and _valid_credential_target(existing.get("credential_target"), root_tag=root_tag):
                     entry["credential_target"] = existing["credential_target"]
                     entry["api_key_masked"] = existing.get("api_key_masked") or "****"
-                    entry = _stored_preset(entry, fallback_id=target_id)
+                    entry = _stored_preset(entry, fallback_id=target_id, root_tag=root_tag)
                 else:
                     raise ValueError("外部 HTTPS 模型入口必须填写 API Key")
 
@@ -323,7 +341,7 @@ def save_model_config(root, action, preset=_UNSET, preset_id=_UNSET, activate=Tr
                 except Exception:
                     pass
             raise
-        if old_cred_to_delete and old_cred_to_delete != new_cred_created:
+        if old_cred_to_delete and old_cred_to_delete != new_cred_created and _valid_credential_target(old_cred_to_delete, root_tag=root_tag):
             try:
                 delete_key(old_cred_to_delete)
             except Exception:

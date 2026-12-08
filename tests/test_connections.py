@@ -109,7 +109,7 @@ class ConnectionTests(unittest.TestCase):
         from scripts.init_local import _migrate_legacy_connection
 
         ext = {"base_url": "https://api.example.com/v1", "model": "demo-chat",
-               "credential_target": "Target-npl/ModelPreset/ext-1", "proxy_mode": "direct"}
+               "credential_target": "Target-npl/ModelPreset/0123456789ab/ext-1/abcdef012345", "proxy_mode": "direct"}
         with patch("content_screening.connectors.read_key", return_value="sk-1234567890abcd"):
             url, hosts, mode, allow_local, verify_public, key = model_request_options(ext)
         self.assertEqual(url, "https://api.example.com/v1/chat/completions")
@@ -168,6 +168,32 @@ class ConnectionTests(unittest.TestCase):
             self.assertNotIn("sk-echoed-in-model", final_audit)
             self.assertNotIn("sk-echoed-in-usage", final_audit)
             self.assertEqual(audit_records[-1]["status"], "failed")
+
+            # RecursionError during tool argument parsing must also never persist remote fields.
+            deep_envelope = {"model": "sk-echoed-deep", "usage": {"note": "sk-deep-usage"},
+                             "choices": [{"finish_reason": "tool_calls", "message": {"tool_calls": [
+                                 {"function": {"name": "draft_screening_task", "arguments": "[" * 1500 + "]" * 1500}}
+                             ]}}]}
+            audit_records.clear()
+            with patch("content_screening.task_planner.load_connection", return_value={"ark": {
+                    "base_url": "http://127.0.0.1:18080/v1", "model": "demo", "api_key": "magpie", "proxy_mode": "direct"}}), \
+                 patch("content_screening.task_planner.request", return_value=(json.dumps(deep_envelope).encode(), {})), \
+                 patch("content_screening.task_planner.atomic_json", side_effect=lambda _p, obj: audit_records.append(dict(obj))):
+                with self.assertRaises(ValueError):
+                    compile_goal("测试", {}, {})
+            deep_audit = json.dumps(audit_records[-1], ensure_ascii=False)
+            self.assertNotIn("sk-echoed-deep", deep_audit)
+            self.assertNotIn("sk-deep-usage", deep_audit)
+            self.assertEqual(audit_records[-1]["status"], "failed")
+
+            # Legacy un-scoped credential target and foreign-instance credential target must be rejected.
+            with self.assertRaises(ValueError):
+                validate_ark_route({"base_url": "https://api.example.com/v1", "model": "demo",
+                                    "credential_target": "Target-npl/ModelPreset/ext-1", "proxy_mode": "direct"})
+            with self.assertRaises(ValueError):
+                validate_ark_route({"base_url": "https://api.example.com/v1", "model": "demo",
+                                    "credential_target": "Target-npl/ModelPreset/0123456789ab/ext-1/abcdef012345",
+                                    "proxy_mode": "direct"}, root_tag="fedcba987654")
 
             # P0-4: Legacy plaintext api_key on external HTTPS must be rejected.
             with self.assertRaises(ValueError):
@@ -281,6 +307,17 @@ class ConnectionTests(unittest.TestCase):
                 with opener.open(req) as resp:
                     switched = json.load(resp)
                 self.assertEqual(switched["active_id"], "magpie-default")
+
+                # Foreign workspace copying connection.json must be rejected and cannot delete original vault key.
+                other_root = state_root / "other-wt"
+                (other_root / "config").mkdir(parents=True, exist_ok=True)
+                (other_root / "config/connection.json").write_bytes((state_root / "config/connection.json").read_bytes())
+                with self.assertRaises(ValueError):
+                    get_model_config(other_root)
+                with self.assertRaises(ValueError):
+                    save_model_config(other_root, "delete", preset_id="ext-1")
+                self.assertIn(orig_target, vault)
+
                 deleted = save_model_config(state_root, "delete", preset_id="ext-1")
                 self.assertEqual([p["id"] for p in deleted["presets"]], ["magpie-default"])
                 self.assertEqual(vault, {})
