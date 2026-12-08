@@ -124,7 +124,18 @@ class TaskTests(unittest.TestCase):
         response=dispatch({'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2025-11-25'}},tools)
         self.assertEqual(response['result']['protocolVersion'],'2025-11-25')
         listing=dispatch({'jsonrpc':'2.0','id':2,'method':'tools/list'},tools)
-        self.assertEqual(len(listing['result']['tools']),13)
+        self.assertEqual(len(listing['result']['tools']),15)
+        (self.root/'config/connection.json').write_bytes((ROOT/'config/connection.json').read_bytes())
+        cfg=dispatch({'jsonrpc':'2.0','id':21,'method':'tools/call','params':{'name':'screening_model_config_get','arguments':{}}},tools)
+        self.assertFalse(cfg['result']['isError'])
+        self.assertIn('active_id',cfg['result']['structuredContent'])
+        saved=dispatch({'jsonrpc':'2.0','id':22,'method':'tools/call','params':{'name':'screening_model_config_save','arguments':{
+            'action':'upsert','activate':True,'preset':{
+                'id':'remote-demo','name':'示例外部模型','base_url':'https://api.example.com/v1',
+                'model':'demo-chat','api_key':'sk-demo-secret-123456','proxy_mode':'direct'}}}},tools)
+        self.assertFalse(saved['result']['isError'])
+        self.assertEqual(saved['result']['structuredContent']['active_id'],'remote-demo')
+        self.assertNotIn('sk-demo-secret-123456',json.dumps(saved,ensure_ascii=False))
         response=dispatch({'jsonrpc':'2.0','id':3,'method':'tools/call','params':{'name':'screening_task_get'}},tools)
         self.assertFalse(response['result']['isError']);self.assertIn('task',response['result']['structuredContent']['bundle'])
         with self.assertRaises(ValueError):tools.call('screening_task_run',{'revision':'baseline','request_id':'test','spawn':False})
@@ -218,7 +229,7 @@ class TaskTests(unittest.TestCase):
         process=subprocess.run([sys.executable,'-X','utf8',str(ROOT/'scripts/task_mcp.py')],input=''.join(json.dumps(m)+'\n' for m in messages).encode(),capture_output=True,timeout=10,cwd=ROOT)
         self.assertEqual(process.returncode,0)
         responses=[json.loads(line) for line in process.stdout.decode('utf-8').splitlines()]
-        self.assertEqual(len(responses),3);self.assertEqual(len(responses[1]['result']['tools']),13)
+        self.assertEqual(len(responses),3);self.assertEqual(len(responses[1]['result']['tools']),15)
         self.assertFalse(responses[2]['result']['structuredContent']['native_time_filter'])
 
 

@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 import { ChevronDown, FlaskConical, Loader2, Lock, Sparkles } from 'lucide-react'
 import Card from '../components/Card'
+import ModelConfigPanel from '../components/ModelConfigPanel'
 import TagInput from '../components/TagInput'
 import PlatformPicker from '../PlatformPicker'
 import { PRESET_TEMPLATES } from '../presets'
@@ -133,7 +134,7 @@ export default function WorkbenchPage({ api, config, sandbox, busy, notices, log
               <label className="field span-2">
                 <span className="field-label">分析方式</span>
                 <select className="select" value={task.execution.mode} onChange={e => config.updateDraft((b: any) => { (b.task ??= makeTask(b)).execution.mode = e.target.value as 'ark' | 'rules' })}>
-                  <option value="ark">MagPie 本地大模型 + 本地规则</option>
+                  <option value="ark">大模型 + 本地规则（使用当前模型 API）</option>
                   <option value="rules">仅本地规则（不消耗模型额度）</option>
                 </select>
               </label>
@@ -149,6 +150,8 @@ export default function WorkbenchPage({ api, config, sandbox, busy, notices, log
               </label>
             </div>
           )}
+          <div className="divider" />
+          <ModelConfigPanel api={api} notices={notices} />
         </Card>
       </div>
 

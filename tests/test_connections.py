@@ -78,18 +78,93 @@ class ConnectionTests(unittest.TestCase):
 
     def test_non_loopback_or_proxied_model_routes_are_rejected(self):
         for bad in (
-            {"base_url": "https://ark.cn-beijing.volces.com/api/v3", "model": "deepseek-v4.1-flash", "proxy_mode": "direct"},
             {"base_url": "http://192.168.1.10:18080/v1", "model": "our-free-model/demo", "proxy_mode": "direct"},
             {"base_url": "http://127.0.0.1:18080/v1", "model": "our-free-model/demo", "proxy_mode": "system"},
             {"base_url": "http://127.0.0.1:18080/api", "model": "our-free-model/demo", "proxy_mode": "direct"},
             {"base_url": "http://127.0.0.1:18080/prefix/v1", "model": "our-free-model/demo", "proxy_mode": "direct"},
             {"base_url": "http://127.0.0.1:18080/v1", "model": "", "proxy_mode": "direct"},
+            {"base_url": "https://127.0.0.1/v1", "model": "demo", "api_key": "sk-test", "proxy_mode": "direct"},
+            {"base_url": "https://10.0.0.1/v1", "model": "demo", "api_key": "sk-test", "proxy_mode": "direct"},
+            {"base_url": "https://service.local/v1", "model": "demo", "api_key": "sk-test", "proxy_mode": "direct"},
+            {"base_url": "https://api.example.com/v1", "model": "demo", "api_key": "", "proxy_mode": "direct"},
+            {"base_url": "https://api.example.com/v1/../admin", "model": "demo", "api_key": "sk-test", "proxy_mode": "direct"},
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 validate_ark_route(bad)
         with patch("urllib.request.getproxies", side_effect=AssertionError("must not discover proxy")):
             with self.assertRaises(NetworkError):
                 make_opener("system", LOCAL_MODEL_HOSTS, allow_local_http=True)
+
+    def test_external_https_openai_compatible_route_and_preset_management(self):
+        import tempfile
+        import threading
+        import urllib.request
+        from content_screening.connectors import get_model_config, model_request_options, save_model_config
+        from content_screening.control_server import RuleStore, make_server
+
+        ext = {"base_url": "https://api.example.com/v1", "model": "demo-chat", "api_key": "sk-1234567890abcd", "proxy_mode": "direct"}
+        url, hosts, mode, allow_local, key = model_request_options(ext)
+        self.assertEqual(url, "https://api.example.com/v1/chat/completions")
+        self.assertEqual(hosts, frozenset({"api.example.com"}))
+        self.assertEqual(mode, "direct")
+        self.assertFalse(allow_local)
+        self.assertEqual(key, "sk-1234567890abcd")
+
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            state_root = Path(tmp)
+            for rel in ("config/connection.json", "config/collection.json", "profiles/default.json"):
+                dst = state_root / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_bytes((root / rel).read_bytes())
+
+            initial = get_model_config(state_root)
+            self.assertEqual(initial["active_id"], "magpie-default")
+            self.assertEqual(initial["active"]["api_key_masked"], "****")
+
+            added = save_model_config(state_root, "upsert", preset={
+                "id": "ext-1", "name": "外部模型", "base_url": "https://api.example.com/v1",
+                "model": "demo-chat", "api_key": "sk-1234567890abcd", "proxy_mode": "direct",
+            }, activate=True)
+            self.assertEqual(added["active_id"], "ext-1")
+            self.assertEqual(added["active"]["api_key_masked"], "sk-****abcd")
+            self.assertNotIn("sk-1234567890abcd", json.dumps(added, ensure_ascii=False))
+
+            # Updating without re-entering api_key preserves the stored key.
+            updated = save_model_config(state_root, "upsert", preset={
+                "id": "ext-1", "name": "外部模型改名", "base_url": "https://api.example.com/v1",
+                "model": "demo-chat-v2", "api_key": "", "proxy_mode": "direct",
+            }, activate=True)
+            self.assertEqual(updated["active"]["model"], "demo-chat-v2")
+            self.assertEqual(load_connection(state_root / "config/connection.json")["ark"]["api_key"], "sk-1234567890abcd")
+
+            with self.assertRaises(ValueError):
+                save_model_config(state_root, "delete", preset_id="ext-1")
+
+            # Verify HTTP /api/model-config GET and POST with CSRF protection.
+            server = make_server(0, RuleStore(state_root))
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            base = f"http://127.0.0.1:{server.server_port}"
+            with opener.open(base + "/api/state") as resp:
+                token = json.load(resp)["token"]
+            with opener.open(base + "/api/model-config") as resp:
+                got = json.load(resp)
+            self.assertEqual(got["active_id"], "ext-1")
+            self.assertNotIn("sk-1234567890abcd", json.dumps(got, ensure_ascii=False))
+
+            req = urllib.request.Request(
+                base + "/api/model-config",
+                data=json.dumps({"action": "activate", "preset_id": "magpie-default"}).encode(),
+                headers={"Origin": base, "Content-Type": "application/json", "X-Control-Token": token},
+            )
+            with opener.open(req) as resp:
+                switched = json.load(resp)
+            self.assertEqual(switched["active_id"], "magpie-default")
+            deleted = save_model_config(state_root, "delete", preset_id="ext-1")
+            self.assertEqual([p["id"] for p in deleted["presets"]], ["magpie-default"])
 
     def test_init_local_migrates_legacy_ark_connection_with_backup(self):
         import tempfile

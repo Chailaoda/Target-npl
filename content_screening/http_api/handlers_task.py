@@ -136,6 +136,22 @@ def task_action(h):
     return h.send(200, methods[name](**h.body))
 
 
+def model_config_get(h):
+    from ..connectors import get_model_config
+    return h.send(200, get_model_config(h.store.root))
+
+
+def model_config_save(h):
+    from ..connectors import save_model_config
+    return h.send(200, save_model_config(
+        h.store.root,
+        h.body['action'],
+        preset=h.body.get('preset'),
+        preset_id=h.body.get('preset_id'),
+        activate=h.body.get('activate', True),
+    ))
+
+
 def register(router):
     router.get('/api/state', state)
     router.get('/api/tasks/state', state)
@@ -143,6 +159,7 @@ def register(router):
     router.get('/api/tasks/schema', schema)
     router.get('/api/tasks/capabilities', capabilities)
     router.get('/api/tasks/datasets', datasets)
+    router.get('/api/model-config', model_config_get)
     router.get('/api/versions', versions)
     router.get('/api/versions/<revision>', version)
     router.get('/api/identity', identity)
@@ -152,6 +169,8 @@ def register(router):
     router.post('/api/validate', validate_bundle_endpoint, schema={'required': {'bundle'}})
     router.post('/api/preview', preview, schema={'required': {'policy', 'text'},
                                                  'optional': {'context_text', 'task'}})
+    router.post('/api/model-config', model_config_save,
+                schema={'required': {'action'}, 'optional': {'preset', 'preset_id', 'activate'}})
     router.post('/api/tasks/save-draft', save_draft,
                 schema={'required': {'bundle', 'etag', 'plan_id'}})
     router.post('/api/tasks/<name>', task_action, schema=None)

@@ -4,10 +4,23 @@
     "proxy_mode": "direct"
   },
   "ark": {
+    "id": "magpie-default",
+    "name": "MagPie 本机默认",
     "provider": "magpie",
     "base_url": "http://127.0.0.1:18080/v1",
     "model": "our-free-model/stepfun-ai/step-5-preview",
     "api_key": "magpie",
     "proxy_mode": "direct"
-  }
+  },
+  "model_presets": [
+    {
+      "id": "magpie-default",
+      "name": "MagPie 本机默认",
+      "provider": "magpie",
+      "base_url": "http://127.0.0.1:18080/v1",
+      "model": "our-free-model/stepfun-ai/step-5-preview",
+      "api_key": "magpie",
+      "proxy_mode": "direct"
+    }
+  ]
 }

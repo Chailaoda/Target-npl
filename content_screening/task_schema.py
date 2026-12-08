@@ -40,4 +40,11 @@ def tool_definitions():
         tool('screening_datasets','列出可以复用的已完成真实采集批次',read_only=True),
         tool('screening_task_run','按明确版本执行已校验任务；遵守额度/直连/数据来源设置；同 request_id 幂等，不重复计费启动',{'revision':text,'request_id':{'type':'string','pattern':'^[A-Za-z0-9_-]{1,64}$'}},['revision','request_id']),
         tool('screening_task_status','查询后台任务真实阶段与结果摘要，不触发重跑',{'run_id':text},['run_id'],True),
-        tool('screening_task_results','分页读取实际结果及原文证据，不把匿名作者分组称为确认人数',{'run_id':text,'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':100}},['run_id'],True)]
+        tool('screening_task_results','分页读取实际结果及原文证据，不把匿名作者分组称为确认人数',{'run_id':text,'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':100}},['run_id'],True),
+        tool('screening_model_config_get','只读查看当前生效模型 API 与全部已保存预设（密钥已脱敏）',read_only=True),
+        tool('screening_model_config_save','自动新增、更新、切换或删除模型 API 预设（支持本机回环 HTTP 网关与外部公网 HTTPS OpenAI 兼容入口，返回脱敏结果）',{
+            'action':{'enum':['upsert','activate','delete']},
+            'preset':{'type':'object','properties':{'id':text,'name':text,'provider':text,'base_url':text,'model':text,'api_key':text,'proxy_mode':{'enum':['direct','system']}},'additionalProperties':False},
+            'preset_id':text,
+            'activate':{'type':'boolean'},
+        },['action'])]
