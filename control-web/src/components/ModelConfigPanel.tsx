@@ -47,10 +47,11 @@ export default function ModelConfigPanel({ api, notices }: Props) {
   const load = useCallback(async () => {
     try {
       const data = await api<ModelConfigState>('/api/model-config')
-      if (data && Array.isArray(data.presets)) {
-        setState(data)
-        setLoadError('')
+      if (!data || !Array.isArray(data.presets) || !data.active) {
+        throw new Error('模型 API 配置响应格式无效')
       }
+      setState(data)
+      setLoadError('')
     } catch (err: any) {
       const msg = err?.message || '读取模型 API 配置失败'
       setLoadError(msg)
@@ -225,9 +226,8 @@ export default function ModelConfigPanel({ api, notices }: Props) {
             </label>
             <label className="field">
               <span className="field-label">网络模式</span>
-              <select className="select" value={isLocalUrl ? 'direct' : form.proxy_mode} disabled={isLocalUrl} onChange={e => setForm(f => ({ ...f, proxy_mode: e.target.value as 'direct' | 'system' }))}>
+              <select className="select" value="direct" disabled>
                 <option value="direct">直连（direct）</option>
-                {!isLocalUrl && <option value="system">跟随系统代理（system）</option>}
               </select>
             </label>
           </div>

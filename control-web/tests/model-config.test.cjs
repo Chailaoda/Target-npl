@@ -94,3 +94,13 @@ test('ModelConfigPanel surfaces initial load error with retry', async () => {
   assert.ok(errors.includes('控制端暂不可达'))
   assert.ok(screen.getByRole('button', { name: '重试' }))
 })
+
+test('ModelConfigPanel treats missing presets payload as load error with retry', async () => {
+  const errors = []
+  const api = async () => ({})
+  const notices = { notify: () => {}, fail: msg => errors.push(msg), clear: () => {} }
+  render(React.createElement(ModelConfigPanel, { api, notices }))
+  await waitFor(() => assert.ok(screen.getByText(/模型配置加载失败：模型 API 配置响应格式无效/)))
+  assert.ok(errors.includes('模型 API 配置响应格式无效'))
+  assert.ok(screen.getByRole('button', { name: '重试' }))
+})

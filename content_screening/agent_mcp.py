@@ -20,7 +20,7 @@ class AgentTools:
                  'screening_task_validate':self.service.validate,'screening_task_apply':self.service.apply,'screening_task_patch':self.service.patch,
                  'screening_datasets':self.service.datasets,'screening_task_run':self.service.run,'screening_task_status':self.service.status,'screening_task_results':self.service.results,
                  'screening_model_config_get':lambda:get_model_config(self.service.root),
-                 'screening_model_config_save':lambda action,preset=None,preset_id=None,activate=True:save_model_config(self.service.root,action,preset=preset,preset_id=preset_id,activate=activate)}
+                 'screening_model_config_save':lambda **kw:save_model_config(self.service.root,**kw)}
         return methods[name](**args)
 
 

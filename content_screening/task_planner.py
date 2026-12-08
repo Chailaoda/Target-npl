@@ -113,9 +113,16 @@ def compile_goal(goal,bundle,capabilities):
         record['status']='completed'
         return proposal,record['usage']
     except (ValueError,KeyError,TypeError,IndexError,OSError) as error:
-        record['status']='failed';record['error_code']=type(error).__name__
+        failed_record={
+            'created_at':record['created_at'],
+            'goal_sha256':record['goal_sha256'],
+            'model':record['model'],
+            'status':'failed',
+            'error_code':type(error).__name__,
+        }
         http_status=getattr(error,'http_status',None)
         if isinstance(http_status,int):
-            record['http_status']=http_status
+            failed_record['http_status']=http_status
+        record=failed_record
         raise ValueError('目标转换失败或未通过配置校验；未应用、未执行，没有自动重试') from None
     finally:atomic_json(audit,record)

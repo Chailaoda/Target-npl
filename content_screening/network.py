@@ -101,10 +101,12 @@ def make_opener(mode, hosts, *, allow_local_http=False, verify_public_ip=False):
         raise ValueError("未知网络模式")
     if allow_local_http and mode != "direct":
         raise NetworkError("本机回环 HTTP 网关仅允许直连 direct，禁止使用代理")
+    if verify_public_ip and mode != "direct":
+        raise NetworkError("自定义外部 HTTPS 模型入口仅允许直连 direct，禁止使用系统代理")
     # An explicit empty mapping bypasses environment AND Windows registry proxies.
     proxy = urllib.request.ProxyHandler({}) if mode == "direct" else urllib.request.ProxyHandler()
     handlers = [proxy, RestrictedRedirect(hosts, allow_local_http=allow_local_http)]
-    if verify_public_ip and mode == "direct":
+    if verify_public_ip:
         handlers.append(_PublicHTTPSHandler(context=ssl.create_default_context()))
     return urllib.request.build_opener(*handlers)
 
@@ -117,6 +119,8 @@ def request(url, *, hosts, mode, payload=None, key=None, timeout=20, max_bytes=2
         context.require_external('network')
     if allow_local_http and mode != "direct":
         raise NetworkError("本机回环 HTTP 网关仅允许直连 direct，禁止使用代理")
+    if verify_public_ip and mode != "direct":
+        raise NetworkError("自定义外部 HTTPS 模型入口仅允许直连 direct，禁止使用系统代理")
     check_url(url, hosts, allow_local_http=allow_local_http)
     if verify_public_ip:
         parsed = urlsplit(url)

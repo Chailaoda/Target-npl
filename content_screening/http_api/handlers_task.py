@@ -143,13 +143,11 @@ def model_config_get(h):
 
 def model_config_save(h):
     from ..connectors import save_model_config
-    return h.send(200, save_model_config(
-        h.store.root,
-        h.body['action'],
-        preset=h.body.get('preset'),
-        preset_id=h.body.get('preset_id'),
-        activate=h.body.get('activate', True),
-    ))
+    kwargs = {}
+    for key in ('preset', 'preset_id', 'activate'):
+        if key in h.body:
+            kwargs[key] = h.body[key]
+    return h.send(200, save_model_config(h.store.root, h.body['action'], **kwargs))
 
 
 def register(router):
