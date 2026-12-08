@@ -133,7 +133,7 @@ export default function WorkbenchPage({ api, config, sandbox, busy, notices, log
               <label className="field span-2">
                 <span className="field-label">分析方式</span>
                 <select className="select" value={task.execution.mode} onChange={e => config.updateDraft((b: any) => { (b.task ??= makeTask(b)).execution.mode = e.target.value as 'ark' | 'rules' })}>
-                  <option value="ark">方舟大模型 + 本地规则</option>
+                  <option value="ark">MagPie 本地大模型 + 本地规则</option>
                   <option value="rules">仅本地规则（不消耗模型额度）</option>
                 </select>
               </label>

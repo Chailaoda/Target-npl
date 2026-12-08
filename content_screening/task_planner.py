@@ -6,7 +6,6 @@ import uuid
 
 from .active_config import ROOT
 from .connectors import load_connection,validate_ark_route,ARK_HOSTS
-from .credentials import read_key
 from .network import request
 from .task_contract import apply_patch
 from .task_service import atomic_json
@@ -88,9 +87,11 @@ def compile_goal(goal,bundle,capabilities):
     record={'created_at':datetime.now(timezone.utc).isoformat(),'goal_sha256':hashlib.sha256(goal.encode()).hexdigest(),'model':ark['model'],'status':'started','usage':{}}
     audit=context.state_path('data/planner-attempts')/f'{uuid.uuid4().hex}.json';atomic_json(audit,record)
     try:
-        body,_=request(ark['base_url']+'/chat/completions',hosts=ARK_HOSTS,mode=ark['proxy_mode'],key=read_key(ark['credential_target']),timeout=60,
+        key=(ark.get('api_key') or 'magpie').strip()
+        base_url=ark['base_url'].strip().rstrip('/')
+        body,_=request(base_url+'/chat/completions',hosts=ARK_HOSTS,mode='direct',key=key,timeout=60,allow_local_http=True,
             payload={'model':ark['model'],'messages':[{'role':'system','content':instructions},{'role':'user','content':json.dumps({'goal':goal,'current_bundle':bundle,'capabilities':capabilities},ensure_ascii=False)}],
-                     'reasoning_effort':'none','temperature':0,'max_tokens':6000,'tools':[{'type':'function','function':{'name':'draft_screening_task','description':'制定规范筛选任务的字段变更，不执行采集','parameters':schema}}],
+                     'temperature':0,'max_tokens':6000,'tools':[{'type':'function','function':{'name':'draft_screening_task','description':'制定规范筛选任务的字段变更，不执行采集','parameters':schema}}],
                      'tool_choice':{'type':'function','function':{'name':'draft_screening_task'}}})
         envelope=json.loads(body);record['usage']=envelope.get('usage',{});record['response_model']=envelope.get('model')
         choice=envelope['choices'][0]

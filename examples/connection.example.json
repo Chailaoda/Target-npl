@@ -4,10 +4,10 @@
     "proxy_mode": "direct"
   },
   "ark": {
-    "credential_kind": "coding_plan",
-    "base_url": "https://ark.cn-beijing.volces.com/api/coding/v3",
-    "model": "deepseek-v4.1-flash",
-    "proxy_mode": "system",
-    "credential_target": "Target-npl/VolcengineArk"
+    "provider": "magpie",
+    "base_url": "http://127.0.0.1:18080/v1",
+    "model": "our-free-model/stepfun-ai/step-5-preview",
+    "api_key": "magpie",
+    "proxy_mode": "direct"
   }
 }

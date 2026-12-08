@@ -101,11 +101,11 @@ vendor/MediaCrawler-controlled/.venv/Scripts/python.exe -m pip install -r vendor
 
 MediaCrawler 自带非商业学习许可证，使用范围以其许可证为准。前端随附的上游许可证保留在 `control-web/UPSTREAM-LICENSE` 和 `control-web/MEDIACRAWLER-LICENSE`，见 [第三方说明](THIRD_PARTY_NOTICES.md)。
 
-## 模型连接与凭证
+## 模型连接与本地网关
 
-`examples/connection.example.json` 只有公开服务地址、模型标识和项目凭证名称，没有 API Key。初始化后在本机调整 `config/connection.json`。当前代码校验火山方舟的入口与模型组合，请以服务方文档核对实际可用性。
+`examples/connection.example.json` 默认指向本机回环 MagPie OpenAI 兼容网关（`http://127.0.0.1:18080/v1`，直连 `direct`，示例模型 `our-free-model/stepfun-ai/step-5-preview`，本机回环占位密钥 `magpie`），不含真实密钥。初始化后可在本机调整 `config/connection.json` 中的端口与模型名。
 
-需要模型调用时，运行 `配置方舟密钥.cmd`，在本机隐藏输入中配置自己的密钥。密钥保存在 Windows Credential Manager 的项目条目中，不进入 JSON、仓库或报告。GitHub 推送使用本机 Git/GitHub CLI 的认证，无需在项目中配置 GitHub Token。
+从旧版本（含火山方舟连接配置）升级时，运行一次 `python -X utf8 scripts/init_local.py` 会自动把旧 `config/connection.json` 备份为 `config/connection.json.ark-backup`（可随时手动还原），并切换为新的 MagPie 本地网关默认配置。GitHub 推送使用本机 Git/GitHub CLI 的认证，无需在项目中配置 GitHub Token。
 
 仅离线规则处理和测试不需要任何模型或 GitHub 密钥。不要提交自己的连接配置、任务导出、规则模板或 `.env`。
 

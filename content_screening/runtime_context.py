@@ -225,7 +225,7 @@ def _iter_release_files(root):
     )
     declared_files = (
         "THIRD_PARTY_NOTICES.md",
-        "launch.vbs", "启动工作台.bat", "打开规则控制端.cmd", "配置方舟密钥.cmd",
+        "launch.vbs", "启动工作台.bat", "打开规则控制端.cmd",
         "运行筛选任务.cmd",
     )
     def walk(folder):

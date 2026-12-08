@@ -172,7 +172,7 @@ def run(input_path, profile_path, db_path, output_path, evaluator=None, evaluato
 
 
 def main():
-    parser = argparse.ArgumentParser(description="示例活动公开内容导入、火山视频直连入口、方舟模型分类")
+    parser = argparse.ArgumentParser(description="示例活动公开内容导入、视频直连入口、MagPie 本地模型分类")
     sub = parser.add_subparsers(dest="command", required=True)
     command = sub.add_parser("run", help="导入并输出带原文证据的报告")
     command.add_argument("--input", required=True)
@@ -189,23 +189,9 @@ def main():
     douyin.add_argument("--url", required=True)
     douyin.add_argument("--output", default="data/douyin-public.jsonl")
     sub.add_parser("probe-huoshan", help="直连探测平台官网；不是业务采集成功验证")
-    setup = sub.add_parser("configure-ark", help="在本机交互输入密钥并存入项目专用 Windows 凭证")
-    setup.add_argument("--connection", default="config/connection.json")
     args = parser.parse_args()
     try:
-        if args.command == "configure-ark":
-            from .runtime_context import current_context
-            context=current_context()
-            args.connection=str(context.state_path('config/connection.json'))
-            import getpass
-            from .connectors import load_connection
-            from .credentials import save_key
-            if not sys.stdin.isatty():
-                raise ValueError("请在本机交互终端运行配置命令；不接受管道或命令参数传入密钥")
-            config = load_connection(args.connection)
-            save_key(config["ark"]["credential_target"], getpass.getpass("方舟 API Key（输入不显示）："))
-            result = {"credential_saved": True, "target": config["ark"]["credential_target"]}
-        elif args.command == "probe-huoshan":
+        if args.command == "probe-huoshan":
             from .connectors import HUOSHAN_HOSTS
             from .network import request
             _, result = request("https://www.huoshan.com/", hosts=HUOSHAN_HOSTS, mode="direct")
@@ -231,7 +217,7 @@ def main():
                     if actual_evaluator is None:
                         actual_evaluator = ark_evaluator(config, profile)
                     return actual_evaluator(record, profile)
-                identity = {"provider": "volcengine_ark", "model": config["ark"]["model"], "endpoint": config["ark"]["base_url"], "adapter_version": "2"}
+                identity = {"provider": "magpie", "model": config["ark"]["model"], "endpoint": config["ark"]["base_url"], "adapter_version": "2"}
             result = run(args.input, args.profile, args.db, args.output, evaluator, identity, args.max_api_calls if args.model_mode == "ark" else None)
     except (ValueError, OSError, sqlite3.Error, re.error) as error:
         print(f"运行失败：{error}", file=sys.stderr)

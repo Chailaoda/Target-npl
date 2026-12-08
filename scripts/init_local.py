@@ -85,11 +85,54 @@ def _report_frontend():
     )
 
 
+def _is_legacy_ark_connection(data):
+    ark = data.get('ark') if isinstance(data, dict) else None
+    if not isinstance(ark, dict):
+        return False
+    base_url = str(ark.get('base_url') or '')
+    return (
+        'volces.com' in base_url
+        or ark.get('credential_target') == 'Target-npl/VolcengineArk'
+        or ark.get('credential_kind') in ('coding_plan', 'pay_as_you_go')
+    )
+
+
+def _migrate_legacy_connection(path, source_path):
+    try:
+        current = json.loads(path.read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError):
+        return False
+    if not _is_legacy_ark_connection(current):
+        return False
+    raw_bytes = path.read_bytes()
+    backup = None
+    candidates = [path.with_name(path.name + '.ark-backup')] + [
+        path.with_name(f'{path.name}.ark-backup.{idx}') for idx in range(1, 1000)
+    ]
+    for candidate in candidates:
+        try:
+            with candidate.open('xb') as stream:
+                stream.write(raw_bytes)
+            backup = candidate
+            break
+        except FileExistsError:
+            continue
+    if backup is None:
+        raise OSError('无法创建旧连接配置备份文件')
+    tmp = path.with_name(path.name + '.tmp')
+    tmp.write_bytes(source_path.read_bytes())
+    tmp.replace(path)
+    print(f'Migrated legacy Ark config/connection.json to MagPie (backup saved at {backup.name})')
+    return True
+
+
 def main():
     for source, target in FILES.items():
         path = ROOT / target
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.exists():
+            if target == 'config/connection.json' and _migrate_legacy_connection(path, ROOT / source):
+                continue
             print(f'Kept existing {target}')
             continue
         with path.open('xb') as stream:
